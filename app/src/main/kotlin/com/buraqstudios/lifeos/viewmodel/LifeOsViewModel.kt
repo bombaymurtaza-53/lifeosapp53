@@ -5,6 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.buraqstudios.lifeos.data.LifeOsRepository
 import com.buraqstudios.lifeos.model.*
+import com.buraqstudios.lifeos.nlp.ParsedVoiceAction
+import com.buraqstudios.lifeos.nlp.VoiceCommandProcessor
+import com.buraqstudios.lifeos.service.ReminderReceiver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -443,10 +450,89 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         _focusSecondsLeft.value = _focusMode.value.minutes * 60
     }
 
-    // Assistant
-    fun sendAssistantMessage(prompt: String) {
+    fun reloadFromDisk() {
+        _state.value = repo.loadState()
+    }
+
+    fun updateTransaction(
+        txId: String,
+        amount: Double,
+        type: TransactionType,
+        date: String,
+        category: String,
+        description: String,
+        eventTag: String
+    ) {
+        val cleanTag = eventTag.trim().let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }
+        updateAndSave { s ->
+            s.copy(
+                transactions = s.transactions.map { tx ->
+                    if (tx.id == txId) {
+                        tx.copy(
+                            amount = amount,
+                            type = type,
+                            date = date,
+                            category = category.ifBlank { "Other" },
+                            description = description.ifBlank { tx.description },
+                            eventTag = cleanTag
+                        )
+                    } else tx
+                }
+            )
+        }
+        showToast("Transaction updated.")
+    }
+
+    fun toggleAutoReadNotifications(enabled: Boolean) {
+        updateAndSave { it.copy(profile = it.profile.copy(autoReadNotifications = enabled)) }
+    }
+
+    fun updateSmtpAndWhatsapp(smtpUrl: String, waNumber: String, waEnabled: Boolean) {
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    smtpServerUrl = smtpUrl.trim().trimEnd('/'),
+                    whatsappNumber = waNumber.trim(),
+                    whatsappReminders = waEnabled
+                )
+            )
+        }
+        showToast("Email & WhatsApp settings saved.")
+    }
+
+    fun sendSmtpEmail(endpointPath: String, subject: String, body: String, toEmail: String = _state.value.profile.email) {
+        val baseUrl = _state.value.profile.smtpServerUrl.trim().trimEnd('/')
+        if (baseUrl.isBlank() || toEmail.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().apply {
+                    put("to_email", toEmail)
+                    put("subject", subject)
+                    put("body", body)
+                    put("name", _state.value.profile.name)
+                }
+                val conn = (URL("$baseUrl$endpointPath").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                conn.outputStream.use { it.write(payload.toString().toByteArray()) }
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code in 200..299) {
+                    showToast("Email dispatched via SMTP.")
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // Assistant & Voice Commands (Free On-Device NLP)
+    fun sendAssistantMessage(prompt: String): String {
         val clean = prompt.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return ""
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val userMsg = ChatMessage(UUID.randomUUID().toString(), true, clean, now)
 
@@ -454,45 +540,105 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         val botMsg = ChatMessage(UUID.randomUUID().toString(), false, replyText, now)
 
         updateAndSave { it.copy(chatMessages = it.chatMessages + userMsg + botMsg) }
+        return replyText
     }
 
     private fun processAssistantCommand(input: String): String {
-        val lower = input.lowercase()
         val s = _state.value
+        when (val action = VoiceCommandProcessor.parse(input)) {
+            is ParsedVoiceAction.AddTransaction -> {
+                val walletId = s.wallets.firstOrNull()?.id.orEmpty()
+                val today = LocalDate.now().toString()
+                addTransaction(
+                    amount = action.amount,
+                    type = action.type,
+                    date = today,
+                    category = action.category,
+                    description = action.description,
+                    walletId = walletId,
+                    eventTag = action.eventTag
+                )
+                val splitMsg = action.splitPeopleCount?.let { count ->
+                    val participants = (listOf("Me") + (2..count).map { "Friend $it" }).joinToString(", ")
+                    addBillSplit(action.description, action.amount, participants)
+                    val each = action.amount / count
+                    "\n• Split among $count people: ₹${"%.2f".format(each)} each."
+                }.orEmpty()
 
-        if (lower.startsWith("add task ") || lower.startsWith("create task ")) {
-            val title = input.substringAfter("task ").trim()
-            if (title.isNotEmpty()) {
-                addTask(title, "General", TaskPriority.MEDIUM)
-                return "Done! Added \"$title\" to your Tasks with Medium priority."
+                return "Added ${action.type.label}: ₹${"%.0f".format(action.amount)} for \"${action.description}\" in ${action.category} category.$splitMsg"
+            }
+
+            is ParsedVoiceAction.AddTaskWithReminder -> {
+                val timeStr = action.targetTime.format(DateTimeFormatter.ofPattern("HH:mm"))
+                val dateStr = action.targetDate.toString()
+                val taskId = UUID.randomUUID().toString()
+                val newTask = TaskItem(
+                    id = taskId,
+                    title = action.title,
+                    category = action.category,
+                    priority = action.priority,
+                    isDone = false,
+                    inTimetable = true,
+                    createdAt = LocalDate.now().toString(),
+                    scheduledTime = "$dateStr $timeStr",
+                    reminderMinutesBefore = action.remindMinutesBefore,
+                    remindEmail = action.remindEmail,
+                    remindWhatsapp = action.remindWhatsapp,
+                    remindVoiceText = action.voiceMessage
+                )
+                val block = TimeBlockItem(
+                    id = UUID.randomUUID().toString(),
+                    date = dateStr,
+                    time = timeStr,
+                    title = action.title,
+                    category = action.category
+                )
+                updateAndSave { cur ->
+                    cur.copy(
+                        tasks = listOf(newTask) + cur.tasks,
+                        timeBlocks = (cur.timeBlocks + block).sortedBy { it.time }
+                    )
+                }
+
+                ReminderReceiver.scheduleReminder(
+                    context = getApplication(),
+                    requestCode = taskId.hashCode(),
+                    triggerAtMillis = action.triggerAtMillis,
+                    title = action.title,
+                    voiceText = action.voiceMessage,
+                    email = s.profile.email,
+                    smtpUrl = s.profile.smtpServerUrl,
+                    remindEmail = action.remindEmail,
+                    remindWhatsapp = action.remindWhatsapp,
+                    waNumber = s.profile.whatsappNumber
+                )
+
+                val channels = buildList {
+                    add("Notification")
+                    add("Voice (\"${action.voiceMessage}\")")
+                    if (action.remindEmail) add("Email")
+                    if (action.remindWhatsapp) add("WhatsApp")
+                }.joinToString(", ")
+
+                return "Scheduled task \"${action.title}\" for $dateStr at $timeStr.\n• Reminder set ${action.remindMinutesBefore} mins before via $channels."
+            }
+
+            is ParsedVoiceAction.Query -> {
+                val lower = action.text.lowercase()
+                if (lower.contains("spend") || lower.contains("budget") || lower.contains("expense")) {
+                    val totalExp = s.transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                    val totalInc = s.transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+                    val walletTotal = s.wallets.sumOf { it.balance }
+                    return "Financial snapshot:\n• Expenses: ₹${"%.0f".format(totalExp)}\n• Income: ₹${"%.0f".format(totalInc)}\n• Wallet Balance: ₹${"%.0f".format(walletTotal)}"
+                }
+                if (lower.contains("priorit") || lower.contains("task") || lower.contains("plan")) {
+                    val open = s.tasks.filter { !it.isDone }
+                    if (open.isEmpty()) return "You have no open tasks right now!"
+                    val top = open.take(4).joinToString("\n") { "• ${it.title} (${it.priority.label})" }
+                    return "You have ${open.size} open tasks. Top priorities:\n$top"
+                }
+                return "Try saying:\n• \"Hello LifeOS, add a 500₹ transaction for wada paav party to 7 people\"\n• \"Hey LifeOS, add a task for washing clothes tomorrow at 11:06 pm and remind me before 5 mins through email whatsapp and playing a voice wash your clothes\""
             }
         }
-
-        val expenseRegex = Regex("""(?:spent|expense|paid)\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:on|for)?\s*(.*)""", RegexOption.IGNORE_CASE)
-        expenseRegex.find(input)?.let { match ->
-            val amt = match.groupValues[1].toDoubleOrNull()
-            val desc = match.groupValues[2].trim().ifEmpty { "Quick Expense" }
-            if (amt != null && amt > 0) {
-                val walletId = s.wallets.firstOrNull()?.id ?: ""
-                addTransaction(amt, TransactionType.EXPENSE, LocalDate.now().toString(), "Other", desc, walletId, "")
-                return "Logged expense of ₹${"%.0f".format(amt)} for \"$desc\"."
-            }
-        }
-
-        if (lower.contains("spend") || lower.contains("budget") || lower.contains("expense")) {
-            val totalExp = s.transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-            val totalInc = s.transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-            val walletTotal = s.wallets.sumOf { it.balance }
-            return "Here is your financial snapshot:\n• Total Expenses: ₹${"%.0f".format(totalExp)}\n• Total Income: ₹${"%.0f".format(totalInc)}\n• Combined Wallet Balance: ₹${"%.0f".format(walletTotal)}"
-        }
-
-        if (lower.contains("priorit") || lower.contains("task") || lower.contains("plan")) {
-            val open = s.tasks.filter { !it.isDone }
-            if (open.isEmpty()) return "You have no open tasks right now! Great job staying ahead."
-            val top = open.take(4).joinToString("\n") { "• ${it.title} (${it.priority.label})" }
-            return "You have ${open.size} open tasks. Top priorities:\n$top"
-        }
-
-        return "Got it! I can help you right away — try:\n• \"Add task Read Surah Mulk\"\n• \"Spent 150 on food\"\n• \"What are my priorities?\"\n• \"How much did I spend?\""
     }
 }

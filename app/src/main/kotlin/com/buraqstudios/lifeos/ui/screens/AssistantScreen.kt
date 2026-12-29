@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,15 +27,16 @@ import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 @Composable
 fun AssistantScreen(
     state: LifeOsState,
-    onSendMessage: (String) -> Unit
+    onSendMessage: (String) -> Unit,
+    onStartVoiceCommand: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
     var input by remember { mutableStateOf("") }
     val quickPrompts = listOf(
+        "Hello LifeOS, add a 500₹ transaction for my wada paav party to 7 people including me",
+        "Hey LifeOS, add a task for washing clothes tomorrow at 11:06 pm and remind me before 5 mins through email whatsapp and playing a voice \"wash your clothes hello wash your clothes\"",
         "What are my priorities?",
-        "How much did I spend?",
-        "Add task Review Quran Juz 1",
-        "Spent 120 on food"
+        "How much did I spend?"
     )
 
     Column(
@@ -41,12 +44,21 @@ fun AssistantScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoAwesome, null, tint = tokens.accent)
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text("Life OS Assistant", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                Text("Ask about your day, tasks, or spending", fontSize = 12.sp, color = tokens.textMuted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = tokens.accent)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Life OS Voice & AI", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text("Free on-device STT/TTS + smart command parser", fontSize = 11.sp, color = tokens.textMuted)
+                }
+            }
+            FilledTonalIconButton(onClick = onStartVoiceCommand) {
+                Icon(Icons.Rounded.Mic, "Speak command", tint = tokens.accent)
             }
         }
 
@@ -61,7 +73,12 @@ fun AssistantScreen(
             quickPrompts.forEach { prompt ->
                 SuggestionChip(
                     onClick = { onSendMessage(prompt) },
-                    label = { Text(prompt, fontSize = 12.sp) }
+                    label = {
+                        Text(
+                            if (prompt.length > 36) prompt.take(34) + "..." else prompt,
+                            fontSize = 12.sp
+                        )
+                    }
                 )
             }
         }
@@ -110,10 +127,13 @@ fun AssistantScreen(
                 modifier = Modifier.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onClick = onStartVoiceCommand) {
+                    Icon(Icons.Rounded.Mic, "Voice input", tint = tokens.accent)
+                }
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = { Text("Ask or command Life OS...") },
+                    placeholder = { Text("Speak or type a Life OS command...") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)

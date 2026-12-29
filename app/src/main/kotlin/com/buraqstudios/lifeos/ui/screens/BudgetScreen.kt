@@ -40,18 +40,21 @@ fun BudgetScreen(
     state: LifeOsState,
     onOpenAssistant: () -> Unit,
     onAddTransaction: (Double, TransactionType, String, String, String, String, String) -> Unit,
+    onUpdateTransaction: (String, Double, TransactionType, String, String, String, String) -> Unit,
     onDeleteTransaction: (String) -> Unit,
     onAddWallet: (String, String, Double) -> Unit,
     onAddBorrowLend: (Boolean, String, Double, String, String) -> Unit,
     onToggleBorrowLendPaid: (String) -> Unit,
     onDeleteBorrowLend: (String) -> Unit,
     onAddBillSplit: (String, Double, String) -> Unit,
-    onResetBudget: () -> Unit
+    onResetBudget: () -> Unit,
+    onOpenNotificationAccess: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
     var activeTab by remember { mutableStateOf(BudgetTab.OVERVIEW) }
     var showMoreToolsDialog by remember { mutableStateOf(false) }
     var showAddTxDialog by remember { mutableStateOf(false) }
+    var editingTx by remember { mutableStateOf<TransactionItem?>(null) }
     var showAddWalletDialog by remember { mutableStateOf(false) }
     var showAddBorrowDialog by remember { mutableStateOf(false) }
 
@@ -220,10 +223,32 @@ fun BudgetScreen(
                             )
                         }
                         state.transactions.take(5).forEach { tx ->
-                            TransactionRow(tx, tokens.danger, tokens.success, tokens.textPrimary, tokens.textMuted) {
-                                onDeleteTransaction(tx.id)
-                            }
+                            TransactionRow(
+                                tx = tx,
+                                dangerColor = tokens.danger,
+                                successColor = tokens.success,
+                                textPrimary = tokens.textPrimary,
+                                textMuted = tokens.textMuted,
+                                onEdit = { editingTx = tx },
+                                onDelete = { onDeleteTransaction(tx.id) }
+                            )
                         }
+                    }
+                }
+
+                // Auto-Read Bank/UPI Notifications Card
+                GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenNotificationAccess) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Read Payment Notifications", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
+                            Text("Automatically capture UPI/Bank alerts here, then edit category & event tag.", fontSize = 11.sp, color = tokens.textMuted)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text("Enable", color = tokens.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }
@@ -270,9 +295,15 @@ fun BudgetScreen(
                             Text("No transactions found.", color = tokens.textMuted, fontSize = 13.sp)
                         } else {
                             filtered.forEach { tx ->
-                                TransactionRow(tx, tokens.danger, tokens.success, tokens.textPrimary, tokens.textMuted) {
-                                    onDeleteTransaction(tx.id)
-                                }
+                                TransactionRow(
+                                    tx = tx,
+                                    dangerColor = tokens.danger,
+                                    successColor = tokens.success,
+                                    textPrimary = tokens.textPrimary,
+                                    textMuted = tokens.textMuted,
+                                    onEdit = { editingTx = tx },
+                                    onDelete = { onDeleteTransaction(tx.id) }
+                                )
                             }
                         }
                     }
@@ -638,6 +669,50 @@ fun BudgetScreen(
             }
         )
     }
+
+    editingTx?.let { current ->
+        var amount by remember(current.id) { mutableStateOf(current.amount.toString()) }
+        var type by remember(current.id) { mutableStateOf(current.type) }
+        var date by remember(current.id) { mutableStateOf(current.date) }
+        var category by remember(current.id) { mutableStateOf(current.category) }
+        var desc by remember(current.id) { mutableStateOf(current.description) }
+        var tag by remember(current.id) { mutableStateOf(current.eventTag) }
+
+        AlertDialog(
+            onDismissRequest = { editingTx = null },
+            title = { Text("Edit transaction") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it },
+                        label = { Text("Amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TransactionType.entries.forEach { t ->
+                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label) })
+                        }
+                    }
+                    OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category (Food, Bills, etc.)") }, singleLine = true)
+                    OutlinedTextField(value = tag, onValueChange = { tag = it }, label = { Text("Event tag (e.g. #party)") }, singleLine = true)
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, singleLine = true)
+                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val amt = amount.toDoubleOrNull() ?: current.amount
+                    onUpdateTransaction(current.id, amt, type, date, category, desc, tag)
+                    editingTx = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingTx = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -647,6 +722,7 @@ private fun TransactionRow(
     successColor: Color,
     textPrimary: Color,
     textMuted: Color,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     Row(
@@ -662,7 +738,7 @@ private fun TransactionRow(
                 color = textMuted
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val prefix = if (tx.type == TransactionType.EXPENSE) "-" else "+"
             Text(
                 text = "${prefix}₹${"%.0f".format(tx.amount)}",
@@ -670,6 +746,9 @@ private fun TransactionRow(
                 fontSize = 14.sp,
                 color = if (tx.type == TransactionType.EXPENSE) dangerColor else successColor
             )
+            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Outlined.Edit, "Edit", tint = textMuted, modifier = Modifier.size(16.dp))
+            }
             IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Outlined.DeleteOutline, "Delete", tint = textMuted, modifier = Modifier.size(16.dp))
             }

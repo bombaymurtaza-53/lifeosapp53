@@ -1,20 +1,33 @@
 package com.buraqstudios.lifeos
 
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
+import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.buraqstudios.lifeos.service.TransactionNotificationListener
 import com.buraqstudios.lifeos.ui.components.*
 import com.buraqstudios.lifeos.ui.screens.*
 import com.buraqstudios.lifeos.ui.theme.LifeOsBackground
 import com.buraqstudios.lifeos.ui.theme.LifeOsTheme
 import com.buraqstudios.lifeos.viewmodel.LifeOsViewModel
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,6 +46,66 @@ class MainActivity : ComponentActivity() {
             var currentTab by remember { mutableStateOf(BottomTab.HOME) }
             var moreSubScreen by remember { mutableStateOf(MoreSubScreen.MENU) }
             var showSearchDialog by remember { mutableStateOf(false) }
+
+            val ttsRef = remember { arrayOfNulls<TextToSpeech>(1) }
+            DisposableEffect(Unit) {
+                ttsRef[0] = TextToSpeech(applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsRef[0]?.language = Locale.getDefault()
+                    }
+                }
+                val rx = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        vm.reloadFromDisk()
+                    }
+                }
+                ContextCompat.registerReceiver(
+                    this@MainActivity,
+                    rx,
+                    IntentFilter(TransactionNotificationListener.ACTION_AUTO_TX_ADDED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                onDispose {
+                    unregisterReceiver(rx)
+                    ttsRef[0]?.shutdown()
+                }
+            }
+
+            val voiceLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val spoken = result.data
+                        ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                        ?.firstOrNull()
+                    if (!spoken.isNullOrBlank()) {
+                        val reply = vm.sendAssistantMessage(spoken)
+                        if (reply.isNotBlank()) {
+                            ttsRef[0]?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reply")
+                        }
+                    }
+                }
+            }
+
+            val launchVoiceCommand: () -> Unit = {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a Life OS command...")
+                }
+                try {
+                    voiceLauncher.launch(intent)
+                } catch (_: Exception) {
+                    vm.showToast("Speech recognizer unavailable on this device.")
+                }
+            }
+
+            val openNotificationAccess: () -> Unit = {
+                try {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    vm.showToast("Open Settings > Notification Access to enable Life OS.")
+                }
+            }
 
             val snackbarHostState = remember { SnackbarHostState() }
             LaunchedEffect(toastMsg) {
@@ -124,18 +197,21 @@ class MainActivity : ComponentActivity() {
                                             state = state,
                                             onOpenAssistant = { currentTab = BottomTab.ASSISTANT },
                                             onAddTransaction = vm::addTransaction,
+                                            onUpdateTransaction = vm::updateTransaction,
                                             onDeleteTransaction = vm::deleteTransaction,
                                             onAddWallet = vm::addWallet,
                                             onAddBorrowLend = vm::addBorrowLend,
                                             onToggleBorrowLendPaid = vm::toggleBorrowLendPaid,
                                             onDeleteBorrowLend = vm::deleteBorrowLend,
                                             onAddBillSplit = vm::addBillSplit,
-                                            onResetBudget = vm::resetBudget
+                                            onResetBudget = vm::resetBudget,
+                                            onOpenNotificationAccess = openNotificationAccess
                                         )
 
                                         BottomTab.ASSISTANT -> AssistantScreen(
                                             state = state,
-                                            onSendMessage = vm::sendAssistantMessage
+                                            onSendMessage = { vm.sendAssistantMessage(it) },
+                                            onStartVoiceCommand = launchVoiceCommand
                                         )
 
                                         BottomTab.MORE -> when (moreSubScreen) {
@@ -183,6 +259,16 @@ class MainActivity : ComponentActivity() {
                                                 onToggleDarkMode = vm::toggleDarkMode,
                                                 onToggleReminders = vm::toggleReminders,
                                                 onSaveUpi = vm::updateUpiDetails,
+                                                onSaveSmtpAndWhatsapp = vm::updateSmtpAndWhatsapp,
+                                                onToggleAutoRead = vm::toggleAutoReadNotifications,
+                                                onOpenNotificationAccess = openNotificationAccess,
+                                                onSendTestEmail = {
+                                                    vm.sendSmtpEmail(
+                                                        "/api/email/welcome",
+                                                        "Welcome to Life OS",
+                                                        "Your Life OS SMTP mail integration is active!"
+                                                    )
+                                                },
                                                 onSignOut = vm::signOut
                                             )
                                         }

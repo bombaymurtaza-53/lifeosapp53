@@ -24,7 +24,12 @@ data class TaskItem(
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val isDone: Boolean = false,
     val inTimetable: Boolean = false,
-    val createdAt: String = "2026-12-30"
+    val createdAt: String = "2026-12-30",
+    val scheduledTime: String = "",
+    val reminderMinutesBefore: Int = 5,
+    val remindEmail: Boolean = false,
+    val remindWhatsapp: Boolean = false,
+    val remindVoiceText: String = ""
 )
 
 @Serializable
@@ -155,6 +160,10 @@ data class UserProfile(
     val blackHatMode: Boolean = false,
     val browserReminders: Boolean = true,
     val emailReminders: Boolean = true,
+    val whatsappReminders: Boolean = false,
+    val whatsappNumber: String = "",
+    val smtpServerUrl: String = "http://10.0.2.2:8080",
+    val autoReadNotifications: Boolean = true,
     val xp: Int = 175
 )
 

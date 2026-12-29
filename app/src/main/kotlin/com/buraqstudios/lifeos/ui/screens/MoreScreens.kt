@@ -647,12 +647,19 @@ fun ProfileSettingsScreen(
     onToggleDarkMode: () -> Unit,
     onToggleReminders: (Boolean?, Boolean?) -> Unit,
     onSaveUpi: (String, String, Boolean) -> Unit,
+    onSaveSmtpAndWhatsapp: (String, String, Boolean) -> Unit,
+    onToggleAutoRead: (Boolean) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onSendTestEmail: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
     var upiId by remember(state.profile.upiId) { mutableStateOf(state.profile.upiId) }
     var payeeName by remember(state.profile.payeeName) { mutableStateOf(state.profile.payeeName) }
     var includeUpi by remember(state.profile.includeUpiInEmails) { mutableStateOf(state.profile.includeUpiInEmails) }
+    var smtpUrl by remember(state.profile.smtpServerUrl) { mutableStateOf(state.profile.smtpServerUrl) }
+    var waNumber by remember(state.profile.whatsappNumber) { mutableStateOf(state.profile.whatsappNumber) }
+    var waEnabled by remember(state.profile.whatsappReminders) { mutableStateOf(state.profile.whatsappReminders) }
     var showGuide by remember { mutableStateOf(false) }
 
     Column(
@@ -754,8 +761,62 @@ fun ProfileSettingsScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = state.profile.emailReminders, onCheckedChange = { onToggleReminders(null, it) })
-                    Text("Email my scheduled reminders", fontSize = 13.sp, color = tokens.textPrimary)
+                    Text("Email my scheduled reminders (Python SMTP)", fontSize = 13.sp, color = tokens.textPrimary)
                 }
+            }
+        }
+
+        // Python SMTP & WhatsApp Integration
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("SMTP Email & WhatsApp", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                OutlinedTextField(
+                    value = smtpUrl,
+                    onValueChange = { smtpUrl = it },
+                    label = { Text("Python SMTP Server URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = waNumber,
+                    onValueChange = { waNumber = it },
+                    label = { Text("WhatsApp Number (with country code)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = waEnabled, onCheckedChange = { waEnabled = it })
+                    Text("Enable WhatsApp reminders", fontSize = 13.sp, color = tokens.textPrimary)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveSmtpAndWhatsapp(smtpUrl, waNumber, waEnabled) },
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Save", fontSize = 12.sp) }
+                    OutlinedButton(
+                        onClick = onSendTestEmail,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Test SMTP", fontSize = 12.sp) }
+                }
+            }
+        }
+
+        // Auto-Read Transaction Notifications
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Auto-Read Transactions", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = state.profile.autoReadNotifications, onCheckedChange = onToggleAutoRead)
+                    Text("Auto-capture UPI/Bank notifications into Budget", fontSize = 13.sp, color = tokens.textPrimary)
+                }
+                OutlinedButton(
+                    onClick = onOpenNotificationAccess,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Grant Notification Access in Android Settings", fontSize = 12.sp) }
             }
         }
 

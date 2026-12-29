@@ -48,7 +48,8 @@ fun BudgetScreen(
     onDeleteBorrowLend: (String) -> Unit,
     onAddBillSplit: (String, Double, String) -> Unit,
     onResetBudget: () -> Unit,
-    onOpenNotificationAccess: () -> Unit
+    onOpenNotificationAccess: () -> Unit,
+    onTestAutoRead: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
     var activeTab by remember { mutableStateOf(BudgetTab.OVERVIEW) }
@@ -237,18 +238,26 @@ fun BudgetScreen(
                 }
 
                 // Auto-Read Bank/UPI Notifications Card
-                GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenNotificationAccess) {
-                    Row(
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto-Read Payment Notifications", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
-                            Text("Automatically capture UPI/Bank alerts here, then edit category & event tag.", fontSize = 11.sp, color = tokens.textMuted)
+                        Text("Auto-Read Payment Notifications", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
+                        Text("Automatically capture UPI/Bank alerts here, then edit category & event tag.", fontSize = 11.sp, color = tokens.textMuted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenNotificationAccess,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Enable Access", fontSize = 12.sp) }
+                            Button(
+                                onClick = onTestAutoRead,
+                                colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Test Sample Alert", fontSize = 12.sp) }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text("Enable", color = tokens.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
             }

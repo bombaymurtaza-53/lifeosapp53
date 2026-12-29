@@ -288,51 +288,97 @@ fun TasksScreen(
         } else {
             filtered.forEach { task ->
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Checkbox(
-                            checked = task.isDone,
-                            onCheckedChange = { onToggleTask(task.id) },
-                            colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = task.isDone,
+                                onCheckedChange = { onToggleTask(task.id) },
+                                colors = CheckboxDefaults.colors(checkedColor = tokens.accent)
+                            )
                             Text(
                                 text = task.title,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 color = if (task.isDone) tokens.textMuted else tokens.textPrimary,
-                                textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None
+                                textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "${task.priority.label} priority",
-                                    fontSize = 11.sp,
-                                    color = if (task.priority == TaskPriority.HIGH) tokens.danger else tokens.accent
+                            IconButton(
+                                onClick = { onDeleteTask(task.id) },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Delete",
+                                    tint = tokens.textMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Text("·", color = tokens.textMuted)
-                                Text(task.category, fontSize = 11.sp, color = tokens.textMuted)
-                                if (task.inTimetable) {
-                                    Text("· In Timetable", fontSize = 11.sp, color = tokens.success)
-                                }
                             }
                         }
 
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (task.priority == TaskPriority.HIGH) tokens.danger.copy(alpha = 0.12f) else tokens.pillFill
+                                ) {
+                                    Text(
+                                        text = "${task.priority.label} priority",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (task.priority == TaskPriority.HIGH) tokens.danger else tokens.accent,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Text(
+                                    text = task.category,
+                                    fontSize = 11.sp,
+                                    color = tokens.textMuted,
+                                    maxLines = 1
+                                )
+                                if (task.inTimetable) {
+                                    Text(
+                                        text = "· In Timetable",
+                                        fontSize = 11.sp,
+                                        color = tokens.success,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Surface(
                                     onClick = { onFocusTask(task) },
                                     shape = RoundedCornerShape(8.dp),
                                     color = tokens.pillFill
                                 ) {
-                                    Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Headphones, null, modifier = Modifier.size(12.dp), tint = tokens.accent)
-                                        Spacer(Modifier.width(3.dp))
-                                        Text("Focus", fontSize = 11.sp, color = tokens.accent, fontWeight = FontWeight.Medium)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Outlined.Headphones, null, modifier = Modifier.size(13.dp), tint = tokens.accent)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Focus", fontSize = 11.sp, color = tokens.accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                     }
                                 }
                                 Surface(
@@ -343,18 +389,12 @@ fun TasksScreen(
                                     Text(
                                         "Schedule",
                                         fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = tokens.textPrimary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                     )
                                 }
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Delete",
-                                    tint = tokens.textMuted,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clickable { onDeleteTask(task.id) }
-                                )
                             }
                         }
                     }

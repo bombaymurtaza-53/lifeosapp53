@@ -147,6 +147,7 @@ class ReminderReceiver : BroadcastReceiver() {
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
+                tts?.setSpeechRate(0.86f)
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reminder")
             }
         }

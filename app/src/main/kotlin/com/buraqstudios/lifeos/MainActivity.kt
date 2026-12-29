@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
                 ttsRef[0] = TextToSpeech(applicationContext) { status ->
                     if (status == TextToSpeech.SUCCESS) {
                         ttsRef[0]?.language = Locale.getDefault()
+                        ttsRef[0]?.setSpeechRate(0.86f)
+                        ttsRef[0]?.setPitch(1.0f)
                     }
                 }
                 val rx = object : BroadcastReceiver() {
@@ -84,7 +86,12 @@ class MainActivity : ComponentActivity() {
                     if (!spoken.isNullOrBlank()) {
                         val reply = vm.sendAssistantMessage(spoken)
                         if (reply.isNotBlank()) {
-                            ttsRef[0]?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reply")
+                            val cleanSpeech = reply
+                                .replace("•", ". ")
+                                .replace("\n", ". ")
+                                .replace("₹", " rupees ")
+                                .take(240)
+                            ttsRef[0]?.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reply")
                         }
                     }
                 }
@@ -208,7 +215,8 @@ class MainActivity : ComponentActivity() {
                                             onDeleteBorrowLend = vm::deleteBorrowLend,
                                             onAddBillSplit = vm::addBillSplit,
                                             onResetBudget = vm::resetBudget,
-                                            onOpenNotificationAccess = openNotificationAccess
+                                            onOpenNotificationAccess = openNotificationAccess,
+                                            onTestAutoRead = vm::simulateTestBankNotification
                                         )
 
                                         BottomTab.ASSISTANT -> AssistantScreen(

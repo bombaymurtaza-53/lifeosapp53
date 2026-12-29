@@ -7,6 +7,7 @@ import com.buraqstudios.lifeos.data.LifeOsRepository
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.nlp.ParsedVoiceAction
 import com.buraqstudios.lifeos.nlp.VoiceCommandProcessor
+import com.buraqstudios.lifeos.service.NotificationTxParser
 import com.buraqstudios.lifeos.service.ReminderReceiver
 import com.buraqstudios.lifeos.update.AppUpdateInfo
 import com.buraqstudios.lifeos.update.AppUpdateManager
@@ -673,20 +674,113 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
 
             is ParsedVoiceAction.Query -> {
                 val lower = action.text.lowercase()
-                if (lower.contains("spend") || lower.contains("budget") || lower.contains("expense")) {
+
+                // 1. Complete / mark done a task by voice or chat
+                if (lower.startsWith("mark ") || lower.startsWith("complete ") || lower.startsWith("finish ")) {
+                    val target = lower
+                        .removePrefix("mark ")
+                        .removePrefix("complete ")
+                        .removePrefix("finish ")
+                        .removeSuffix(" done")
+                        .removeSuffix(" as done")
+                        .trim()
+                    val match = s.tasks.firstOrNull { !it.isDone && it.title.lowercase().contains(target) }
+                    if (match != null) {
+                        toggleTaskDone(match.id)
+                        return "Marked \"${match.title}\" as completed! You earned +25 XP."
+                    }
+                }
+
+                // 2. Money, transactions, summary, balance, wallets, borrow/lend
+                val moneyKeywords = listOf(
+                    "money", "transaction", "transactions", "summary", "spend", "spent",
+                    "budget", "expense", "expenses", "income", "wallet", "balance", "owe", "lent", "borrow"
+                )
+                if (moneyKeywords.any { lower.contains(it) }) {
                     val totalExp = s.transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
                     val totalInc = s.transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
                     val walletTotal = s.wallets.sumOf { it.balance }
-                    return "Financial snapshot:\n• Expenses: ₹${"%.0f".format(totalExp)}\n• Income: ₹${"%.0f".format(totalInc)}\n• Wallet Balance: ₹${"%.0f".format(walletTotal)}"
+                    val topCat = s.transactions
+                        .filter { it.type == TransactionType.EXPENSE }
+                        .groupBy { it.category }
+                        .maxByOrNull { (_, list) -> list.sumOf { it.amount } }
+                        ?.let { (cat, list) -> "$cat (₹${"%.0f".format(list.sumOf { it.amount })})" }
+                        ?: "None"
+                    val recent = s.transactions.take(3).joinToString("\n") { tx ->
+                        val sign = if (tx.type == TransactionType.EXPENSE) "-" else "+"
+                        "• ${tx.description}: ${sign}₹${"%.0f".format(tx.amount)} (${tx.category})"
+                    }.ifEmpty { "• No transactions yet." }
+                    val pendingOwed = s.borrowLends.filter { !it.isPaid && it.isLent }.sumOf { it.amount }
+                    return "Money Summary (${s.transactions.size} transactions):\n" +
+                        "• Total Expenses: ₹${"%.0f".format(totalExp)}\n" +
+                        "• Total Income: ₹${"%.0f".format(totalInc)}\n" +
+                        "• Wallet Balance: ₹${"%.0f".format(walletTotal)}\n" +
+                        "• Top Category: $topCat\n" +
+                        (if (pendingOwed > 0) "• Owed to you: ₹${"%.0f".format(pendingOwed)}\n" else "") +
+                        "\nRecent:\n$recent"
                 }
-                if (lower.contains("priorit") || lower.contains("task") || lower.contains("plan")) {
+
+                // 3. Schedule / Timetable / Today's plan
+                if (lower.contains("schedule") || lower.contains("timetable") || lower.contains("today")) {
+                    val today = LocalDate.now().toString()
+                    val blocks = s.timeBlocks.filter { it.date == today }
+                    val openTasks = s.tasks.filter { !it.isDone }
+                    val blockText = if (blocks.isEmpty()) "No time blocks scheduled for today."
+                    else blocks.joinToString("\n") { "• ${it.time} — ${it.title}" }
+                    return "Today's Plan (${openTasks.size} open tasks):\n$blockText"
+                }
+
+                // 4. Tasks & priorities
+                if (lower.contains("priorit") || lower.contains("task") || lower.contains("plan") || lower.contains("todo")) {
                     val open = s.tasks.filter { !it.isDone }
-                    if (open.isEmpty()) return "You have no open tasks right now!"
-                    val top = open.take(4).joinToString("\n") { "• ${it.title} (${it.priority.label})" }
+                    if (open.isEmpty()) return "You have no open tasks right now! Great job staying ahead."
+                    val top = open.take(5).joinToString("\n") { "• ${it.title} (${it.priority.label}, ${it.category})" }
                     return "You have ${open.size} open tasks. Top priorities:\n$top"
                 }
-                return "Try saying:\n• \"Hello LifeOS, add a 500₹ transaction for wada paav party to 7 people\"\n• \"Hey LifeOS, add a task for washing clothes tomorrow at 11:06 pm and remind me before 5 mins through email whatsapp and playing a voice wash your clothes\""
+
+                // 5. Health / Sleep / Namaz / Hifz / XP
+                if (lower.contains("sleep") || lower.contains("health") || lower.contains("workout")) {
+                    val latest = s.healthEntries.firstOrNull()
+                        ?: return "No health entries logged yet. Open More → Health to log sleep and workouts."
+                    return "Latest Health (${latest.date}):\n• Sleep: ${latest.sleepHours} hrs\n• Workout: ${latest.workoutMinutes} mins (${latest.workoutType})\n• Calories: ${latest.calories} kcal · Protein: ${latest.proteinGrams}g"
+                }
+                if (lower.contains("namaz") || lower.contains("prayer") || lower.contains("hifz") || lower.contains("quran")) {
+                    val today = LocalDate.now().toString()
+                    val entry = s.journalEntries[today]
+                    val prayed = entry?.namazCompleted?.joinToString(", ")?.ifEmpty { "None logged yet" } ?: "None logged yet"
+                    val lastHifz = s.hifzRecords.firstOrNull()
+                    val hifzText = lastHifz?.let { "Surah ${it.surahNumber}, Ayah ${it.fromAyah}-${it.toAyah} (${it.practiceType})" } ?: "No records yet"
+                    return "Daily Spiritual Tracker:\n• Namaz today: $prayed\n• Latest Hifz: $hifzText"
+                }
+                if (lower.contains("xp") || lower.contains("score") || lower.contains("progress")) {
+                    val done = s.tasks.count { it.isDone }
+                    return "You currently have ${s.profile.xp} XP with $done of ${s.tasks.size} tasks completed!"
+                }
+
+                return "I'm Ask Buraq — here's what I can do for you:\n" +
+                    "• \"Summary of money transactions\"\n" +
+                    "• \"What are my priorities?\" or \"Today's schedule\"\n" +
+                    "• \"Mark Qasida Hifz done\"\n" +
+                    "• \"Add 500₹ for wada paav party to 7 people\"\n" +
+                    "• \"Add a task for washing clothes tomorrow at 11:06 pm and remind me 5 mins before\""
             }
         }
+    }
+
+    fun simulateTestBankNotification() {
+        val sampleTitle = "HDFC Bank UPI Alert"
+        val sampleText = "Rs. 245.00 debited from A/c **1234 to Swiggy via UPI Ref 634219"
+        val parsed = NotificationTxParser.parse(sampleTitle, sampleText) ?: return
+        val walletId = _state.value.wallets.firstOrNull()?.id.orEmpty()
+        addTransaction(
+            amount = parsed.amount,
+            type = parsed.type,
+            date = LocalDate.now().toString(),
+            category = parsed.category,
+            description = parsed.description,
+            walletId = walletId,
+            eventTag = "#auto"
+        )
+        showToast("Auto-read test: ₹${"%.0f".format(parsed.amount)} (${parsed.category}) added to Budget!")
     }
 }

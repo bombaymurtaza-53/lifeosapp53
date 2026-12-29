@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.LifeOsState
 import com.buraqstudios.lifeos.ui.theme.GlassCard
+import com.buraqstudios.lifeos.ui.theme.IconBadge
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 
 @Composable
@@ -33,10 +33,10 @@ fun AssistantScreen(
     val tokens = LocalLifeOsTokens.current
     var input by remember { mutableStateOf("") }
     val quickPrompts = listOf(
-        "Hello LifeOS, add a 500₹ transaction for my wada paav party to 7 people including me",
-        "Hey LifeOS, add a task for washing clothes tomorrow at 11:06 pm and remind me before 5 mins through email whatsapp and playing a voice \"wash your clothes hello wash your clothes\"",
+        "Summary of money transactions",
         "What are my priorities?",
-        "How much did I spend?"
+        "Today's schedule",
+        "Add 500₹ wada paav party for 7 people"
     )
 
     Column(
@@ -50,15 +50,15 @@ fun AssistantScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, null, tint = tokens.accent)
-                Spacer(Modifier.width(8.dp))
+                IconBadge(Icons.Outlined.AutoAwesome, size = 38.dp, iconSize = 20.dp)
+                Spacer(Modifier.width(10.dp))
                 Column {
-                    Text("Life OS Voice & AI", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
-                    Text("Free on-device STT/TTS + smart command parser", fontSize = 11.sp, color = tokens.textMuted)
+                    Text("Ask Buraq", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+                    Text("Smart voice & productivity assistant", fontSize = 11.sp, color = tokens.textMuted)
                 }
             }
             FilledTonalIconButton(onClick = onStartVoiceCommand) {
-                Icon(Icons.Rounded.Mic, "Speak command", tint = tokens.accent)
+                Icon(Icons.Rounded.Mic, "Speak to Buraq", tint = tokens.accent)
             }
         }
 
@@ -73,12 +73,7 @@ fun AssistantScreen(
             quickPrompts.forEach { prompt ->
                 SuggestionChip(
                     onClick = { onSendMessage(prompt) },
-                    label = {
-                        Text(
-                            if (prompt.length > 36) prompt.take(34) + "..." else prompt,
-                            fontSize = 12.sp
-                        )
-                    }
+                    label = { Text(prompt, fontSize = 12.sp) }
                 )
             }
         }
@@ -98,12 +93,13 @@ fun AssistantScreen(
                         shape = RoundedCornerShape(16.dp),
                         color = if (msg.isUser) tokens.accent else tokens.cardFill,
                         border = if (msg.isUser) null else BorderStroke(1.dp, tokens.cardBorder),
-                        modifier = Modifier.widthIn(max = 300.dp)
+                        modifier = Modifier.widthIn(max = 310.dp)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(modifier = Modifier.padding(13.dp)) {
                             Text(
                                 text = msg.text,
                                 fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = if (msg.isUser) {
                                     if (tokens.isDark && tokens.accent == Color(0xFFF4F4F5)) Color.Black else Color.White
                                 } else tokens.textPrimary
@@ -133,7 +129,7 @@ fun AssistantScreen(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = { Text("Speak or type a Life OS command...") },
+                    placeholder = { Text("Ask Buraq or tap Mic...", fontSize = 13.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)

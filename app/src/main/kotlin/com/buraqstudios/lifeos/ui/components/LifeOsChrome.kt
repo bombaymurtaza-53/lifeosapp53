@@ -42,7 +42,7 @@ enum class BottomTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     TASKS("Tasks", Icons.Outlined.Checklist),
     BUDGET("Budget", Icons.Outlined.AccountBalanceWallet),
-    ASSISTANT("Assistant", Icons.Outlined.ChatBubbleOutline),
+    ASSISTANT("Ask Buraq", Icons.Outlined.AutoAwesome),
     MORE("More", Icons.Rounded.MoreHoriz)
 }
 
@@ -445,9 +445,10 @@ fun LifeOsTopBar(
                     Column {
                         Text(
                             text = "LIFE OS",
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 18.sp,
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            letterSpacing = (-0.5).sp,
                             color = tokens.accentDeep
                         )
                         Text(
@@ -456,7 +457,7 @@ fun LifeOsTopBar(
                             color = tokens.textMuted
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                 }
 
                 Text(

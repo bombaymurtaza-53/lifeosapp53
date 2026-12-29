@@ -103,15 +103,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFF1D4ED8),
                 accentDeep = Color(0xFF1E3A8A),
                 accentLight = Color(0xFF60A5FA),
-                bgTop = Color(0xFFF4F7FD),
-                bgBottom = Color(0xFFDCE8FA),
-                orbPrimary = Color(0x294C8DFF),
-                orbSecondary = Color(0x227FB2FF),
-                cardFill = Color(0xEBFFFFFF),
-                cardBorder = Color(0xB3BFDBFE),
+                bgTop = Color(0xFFF1F5FB),
+                bgBottom = Color(0xFFE2ECFA),
+                orbPrimary = Color(0x1F4C8DFF),
+                orbSecondary = Color(0x187FB2FF),
+                cardFill = Color(0xF7FFFFFF),
+                cardBorder = Color(0xFFD6E2F5),
                 textPrimary = Color(0xFF0F172A),
                 textMuted = Color(0xFF475569),
-                pillFill = Color(0xFFE4EEFD),
+                pillFill = Color(0xFFE8F0FE),
                 isDark = false
             )
         }
@@ -125,7 +125,7 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 bgBottom = Color(0xFF2B1C12),
                 orbPrimary = Color(0x2ED97736),
                 orbSecondary = Color(0x1FE89A65),
-                cardFill = Color(0xD9271A12),
+                cardFill = Color(0xE6271A12),
                 cardBorder = Color(0x59D97736),
                 textPrimary = Color(0xFFFAF5F0),
                 textMuted = Color(0xFFD6B9A5),
@@ -137,15 +137,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFF9C481A),
                 accentDeep = Color(0xFF7C2D12),
                 accentLight = Color(0xFFD97736),
-                bgTop = Color(0xFFFDF8F4),
-                bgBottom = Color(0xFFF2E2D2),
-                orbPrimary = Color(0x26D97736),
-                orbSecondary = Color(0x1FE89A65),
-                cardFill = Color(0xEBFFFFFF),
-                cardBorder = Color(0xB3E6C9B0),
+                bgTop = Color(0xFFFCF7F2),
+                bgBottom = Color(0xFFF4E6D8),
+                orbPrimary = Color(0x1FD97736),
+                orbSecondary = Color(0x18E89A65),
+                cardFill = Color(0xF7FFFFFF),
+                cardBorder = Color(0xFFEAD5C3),
                 textPrimary = Color(0xFF27170E),
                 textMuted = Color(0xFF6E5343),
-                pillFill = Color(0xFFF5E8DB),
+                pillFill = Color(0xFFF6EBE0),
                 isDark = false
             )
         }
@@ -159,7 +159,7 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 bgBottom = Color(0xFF33171D),
                 orbPrimary = Color(0x2EF97066),
                 orbSecondary = Color(0x1FFB9A92),
-                cardFill = Color(0xD92B1419),
+                cardFill = Color(0xE62B1419),
                 cardBorder = Color(0x59F97066),
                 textPrimary = Color(0xFFFFF5F5),
                 textMuted = Color(0xFFE5B8B8),
@@ -171,15 +171,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFFB93838),
                 accentDeep = Color(0xFF991B1B),
                 accentLight = Color(0xFFF97066),
-                bgTop = Color(0xFFFFF6F6),
-                bgBottom = Color(0xFFF9D9D7),
-                orbPrimary = Color(0x26F97066),
-                orbSecondary = Color(0x1FFB9A92),
-                cardFill = Color(0xEBFFFFFF),
-                cardBorder = Color(0xB3F5C2BF),
+                bgTop = Color(0xFFFFF5F5),
+                bgBottom = Color(0xFFFBE1DF),
+                orbPrimary = Color(0x1FF97066),
+                orbSecondary = Color(0x18FB9A92),
+                cardFill = Color(0xF7FFFFFF),
+                cardBorder = Color(0xFFF4CECB),
                 textPrimary = Color(0xFF2B1111),
                 textMuted = Color(0xFF734B4B),
-                pillFill = Color(0xFFFCE4E2),
+                pillFill = Color(0xFFFDE8E6),
                 isDark = false
             )
         }
@@ -188,23 +188,23 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
 
 private val LifeOsTypography = Typography(
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
+        fontSize = 19.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
@@ -222,7 +222,7 @@ private val LifeOsTypography = Typography(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 10.sp,
-        letterSpacing = 1.4.sp
+        letterSpacing = 1.2.sp
     )
 )
 
@@ -234,6 +234,17 @@ fun LifeOsTheme(
     content: @Composable () -> Unit
 ) {
     val tokens = resolveTokens(palette, isDark, blackHat)
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !tokens.isDark
+                controller.isAppearanceLightNavigationBars = !tokens.isDark
+            }
+        }
+    }
     val colorScheme = if (tokens.isDark) {
         darkColorScheme(
             primary = tokens.accent,

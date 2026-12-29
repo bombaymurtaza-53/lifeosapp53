@@ -521,45 +521,102 @@ fun LifeOsBottomBar(
     onSelectTab: (BottomTab) -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
-    Surface(
-        color = tokens.cardFill,
-        border = BorderStroke(0.5.dp, tokens.cardBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            color = tokens.cardFill,
+            border = BorderStroke(0.5.dp, tokens.cardBorder),
+            shadowElevation = if (tokens.isDark) 0.dp else 4.dp
         ) {
-            BottomTab.entries.forEach { tab ->
-                val selected = tab == currentTab
-                Surface(
-                    onClick = { onSelectTab(tab) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) tokens.pillFill else Color.Transparent
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BottomTab.entries.forEach { tab ->
+                    val selected = tab == currentTab
+                    Surface(
+                        onClick = { onSelectTab(tab) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) tokens.pillFill else Color.Transparent
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) tokens.accent else tokens.textMuted,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) tokens.accent else tokens.textMuted
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) tokens.accent else tokens.textMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) tokens.accent else tokens.textMuted
+                            )
+                        }
                     }
                 }
             }
         }
     }
+
+
+@Composable
+fun InAppUpdateDialog(
+    versionName: String,
+    releaseNotes: String,
+    isDownloading: Boolean,
+    progress: Float,
+    onDownloadAndInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalLifeOsTokens.current
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        icon = {
+            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = tokens.accent, modifier = Modifier.size(32.dp))
+        },
+        title = {
+            Text("Life OS v$versionName Available", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(releaseNotes, fontSize = 14.sp, color = tokens.textMuted)
+                if (isDownloading) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = tokens.accent,
+                        trackColor = tokens.pillFill,
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+                    )
+                    Text(
+                        "Downloading update... ${(progress * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.accent
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownloadAndInstall,
+                enabled = !isDownloading,
+                colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (isDownloading) "Downloading..." else "Download & Install")
+            }
+        },
+        dismissButton = {
+            if (!isDownloading) {
+                TextButton(onClick = onDismiss) { Text("Later") }
+            }
+        }
+    )
 }

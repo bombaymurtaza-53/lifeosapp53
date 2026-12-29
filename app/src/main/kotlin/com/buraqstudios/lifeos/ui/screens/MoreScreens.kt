@@ -651,6 +651,7 @@ fun ProfileSettingsScreen(
     onToggleAutoRead: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onSendTestEmail: () -> Unit,
+    onCheckForUpdates: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
@@ -836,6 +837,21 @@ fun ProfileSettingsScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Save payment details") }
+            }
+        }
+
+        // App Updates (GitHub OTA)
+        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onCheckForUpdates) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("App Updates (GitHub OTA)", fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                    Text("Download & install new Life OS APK releases automatically", fontSize = 12.sp, color = tokens.textMuted)
+                }
+                Text("Check Now", color = tokens.accent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
         }
 

@@ -41,6 +41,9 @@ class MainActivity : ComponentActivity() {
             val focusSeconds by vm.focusSecondsLeft.collectAsState()
             val focusRunning by vm.focusRunning.collectAsState()
             val focusTask by vm.focusTaskTitle.collectAsState()
+            val availableUpdate by vm.availableUpdate.collectAsState()
+            val isDownloadingUpdate by vm.isDownloadingUpdate.collectAsState()
+            val updateProgress by vm.updateProgress.collectAsState()
 
             var showSplash by remember { mutableStateOf(true) }
             var currentTab by remember { mutableStateOf(BottomTab.HOME) }
@@ -269,12 +272,24 @@ class MainActivity : ComponentActivity() {
                                                         "Your Life OS SMTP mail integration is active!"
                                                     )
                                                 },
+                                                onCheckForUpdates = { vm.checkForUpdates(manual = true) },
                                                 onSignOut = vm::signOut
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        availableUpdate?.let { info ->
+                            InAppUpdateDialog(
+                                versionName = info.versionName,
+                                releaseNotes = info.releaseNotes,
+                                isDownloading = isDownloadingUpdate,
+                                progress = updateProgress,
+                                onDownloadAndInstall = vm::downloadAndInstallUpdate,
+                                onDismiss = vm::dismissUpdate
+                            )
                         }
 
                         if (showSearchDialog) {

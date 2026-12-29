@@ -1,22 +1,23 @@
 package com.buraqstudios.lifeos.ui.theme
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +32,8 @@ data class LifeOsTokens(
     val accentLight: Color,
     val bgTop: Color,
     val bgBottom: Color,
+    val orbPrimary: Color,
+    val orbSecondary: Color,
     val cardFill: Color,
     val cardBorder: Color,
     val textPrimary: Color,
@@ -46,13 +49,15 @@ val LocalLifeOsTokens = staticCompositionLocalOf {
         accent = Color(0xFF2563EB),
         accentDeep = Color(0xFF1E3A8A),
         accentLight = Color(0xFF7FB2FF),
-        bgTop = Color(0xFFEAF1FC),
-        bgBottom = Color(0xFFD5E4FA),
-        cardFill = Color(0xD9FFFFFF),
-        cardBorder = Color(0x99CBD5E1),
+        bgTop = Color(0xFFF2F6FC),
+        bgBottom = Color(0xFFDCE8FA),
+        orbPrimary = Color(0x334C8DFF),
+        orbSecondary = Color(0x267FB2FF),
+        cardFill = Color(0xEBFFFFFF),
+        cardBorder = Color(0xB3CBD5E1),
         textPrimary = Color(0xFF0F172A),
         textMuted = Color(0xFF475569),
-        pillFill = Color(0xFFE2ECFC),
+        pillFill = Color(0xFFE5EEFD),
         isDark = false
     )
 }
@@ -65,11 +70,13 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
             accentLight = Color(0xFFD4D4D8),
             bgTop = Color(0xFF09090B),
             bgBottom = Color(0xFF141418),
-            cardFill = Color(0xCC18181B),
-            cardBorder = Color(0x6671717A),
+            orbPrimary = Color(0x1FFFFFFF),
+            orbSecondary = Color(0x14A1A1AA),
+            cardFill = Color(0xDB18181D),
+            cardBorder = Color(0x5571717A),
             textPrimary = Color(0xFFFAFAFA),
             textMuted = Color(0xFFA1A1AA),
-            pillFill = Color(0xFF27272A),
+            pillFill = Color(0xFF27272E),
             isDark = true
         )
     }
@@ -80,13 +87,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFF4C8DFF),
                 accentDeep = Color(0xFF2451A6),
                 accentLight = Color(0xFF7FB2FF),
-                bgTop = Color(0xFF0B1324),
+                bgTop = Color(0xFF09101E),
                 bgBottom = Color(0xFF121F3B),
-                cardFill = Color(0xCC16223D),
-                cardBorder = Color(0x663B5998),
-                textPrimary = Color(0xFFF1F5F9),
+                orbPrimary = Color(0x2E4C8DFF),
+                orbSecondary = Color(0x1F7FB2FF),
+                cardFill = Color(0xD915213B),
+                cardBorder = Color(0x594C8DFF),
+                textPrimary = Color(0xFFF8FAFC),
                 textMuted = Color(0xFFA5B5D1),
-                pillFill = Color(0xFF1E2E52),
+                pillFill = Color(0xFF1D2D50),
                 isDark = true
             )
         } else {
@@ -94,13 +103,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFF1D4ED8),
                 accentDeep = Color(0xFF1E3A8A),
                 accentLight = Color(0xFF60A5FA),
-                bgTop = Color(0xFFEEF4FC),
-                bgBottom = Color(0xFFD8E6FA),
-                cardFill = Color(0xD9F8FBFF),
-                cardBorder = Color(0x99BFDBFE),
+                bgTop = Color(0xFFF4F7FD),
+                bgBottom = Color(0xFFDCE8FA),
+                orbPrimary = Color(0x294C8DFF),
+                orbSecondary = Color(0x227FB2FF),
+                cardFill = Color(0xEBFFFFFF),
+                cardBorder = Color(0xB3BFDBFE),
                 textPrimary = Color(0xFF0F172A),
                 textMuted = Color(0xFF475569),
-                pillFill = Color(0xFFE0ECFD),
+                pillFill = Color(0xFFE4EEFD),
                 isDark = false
             )
         }
@@ -110,10 +121,12 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFFD97736),
                 accentDeep = Color(0xFF9C481A),
                 accentLight = Color(0xFFE89A65),
-                bgTop = Color(0xFF1A110B),
+                bgTop = Color(0xFF160E09),
                 bgBottom = Color(0xFF2B1C12),
-                cardFill = Color(0xCC281B12),
-                cardBorder = Color(0x668C583A),
+                orbPrimary = Color(0x2ED97736),
+                orbSecondary = Color(0x1FE89A65),
+                cardFill = Color(0xD9271A12),
+                cardBorder = Color(0x59D97736),
                 textPrimary = Color(0xFFFAF5F0),
                 textMuted = Color(0xFFD6B9A5),
                 pillFill = Color(0xFF3A271A),
@@ -124,13 +137,15 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFF9C481A),
                 accentDeep = Color(0xFF7C2D12),
                 accentLight = Color(0xFFD97736),
-                bgTop = Color(0xFFFBF5EF),
+                bgTop = Color(0xFFFDF8F4),
                 bgBottom = Color(0xFFF2E2D2),
-                cardFill = Color(0xD9FFFDFB),
-                cardBorder = Color(0x99E6C9B0),
+                orbPrimary = Color(0x26D97736),
+                orbSecondary = Color(0x1FE89A65),
+                cardFill = Color(0xEBFFFFFF),
+                cardBorder = Color(0xB3E6C9B0),
                 textPrimary = Color(0xFF27170E),
                 textMuted = Color(0xFF6E5343),
-                pillFill = Color(0xFFF4E6D8),
+                pillFill = Color(0xFFF5E8DB),
                 isDark = false
             )
         }
@@ -140,10 +155,12 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFFF97066),
                 accentDeep = Color(0xFFC53E3E),
                 accentLight = Color(0xFFFB9A92),
-                bgTop = Color(0xFF1F0E12),
+                bgTop = Color(0xFF1A0B0E),
                 bgBottom = Color(0xFF33171D),
-                cardFill = Color(0xCC2D151A),
-                cardBorder = Color(0x669E4B4B),
+                orbPrimary = Color(0x2EF97066),
+                orbSecondary = Color(0x1FFB9A92),
+                cardFill = Color(0xD92B1419),
+                cardBorder = Color(0x59F97066),
                 textPrimary = Color(0xFFFFF5F5),
                 textMuted = Color(0xFFE5B8B8),
                 pillFill = Color(0xFF421E24),
@@ -154,10 +171,12 @@ fun resolveTokens(palette: AppPalette, isDark: Boolean, blackHat: Boolean): Life
                 accent = Color(0xFFB93838),
                 accentDeep = Color(0xFF991B1B),
                 accentLight = Color(0xFFF97066),
-                bgTop = Color(0xFFFDF2F2),
+                bgTop = Color(0xFFFFF6F6),
                 bgBottom = Color(0xFFF9D9D7),
-                cardFill = Color(0xD9FFFBFB),
-                cardBorder = Color(0x99F5C2BF),
+                orbPrimary = Color(0x26F97066),
+                orbSecondary = Color(0x1FFB9A92),
+                cardFill = Color(0xEBFFFFFF),
+                cardBorder = Color(0xB3F5C2BF),
                 textPrimary = Color(0xFF2B1111),
                 textMuted = Color(0xFF734B4B),
                 pillFill = Color(0xFFFCE4E2),
@@ -172,23 +191,27 @@ private val LifeOsTypography = Typography(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
-        lineHeight = 36.sp
+        lineHeight = 36.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
-        lineHeight = 30.sp
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp
+        fontSize = 20.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
+        fontSize = 15.sp,
+        letterSpacing = (-0.1).sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -197,9 +220,9 @@ private val LifeOsTypography = Typography(
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        letterSpacing = 0.8.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 10.sp,
+        letterSpacing = 1.4.sp
     )
 )
 
@@ -252,9 +275,31 @@ fun LifeOsBackground(content: @Composable BoxScope.() -> Unit) {
                 Brush.verticalGradient(
                     colors = listOf(tokens.bgTop, tokens.bgBottom)
                 )
-            ),
-        content = content
-    )
+            )
+    ) {
+        // Subtle ambient atmospheric orbs matching the web cinema-wallpaper
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(tokens.orbPrimary, Color.Transparent),
+                    center = Offset(size.width * 0.15f, size.height * 0.12f),
+                    radius = size.width * 0.65f
+                ),
+                radius = size.width * 0.65f,
+                center = Offset(size.width * 0.15f, size.height * 0.12f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(tokens.orbSecondary, Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.72f),
+                    radius = size.width * 0.7f
+                ),
+                radius = size.width * 0.7f,
+                center = Offset(size.width * 0.88f, size.height * 0.72f)
+            )
+        }
+        content()
+    }
 }
 
 @Composable
@@ -265,14 +310,27 @@ fun GlassCard(
     content: @Composable () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
+    val elevation = if (tokens.isDark) 0.dp else 4.dp
+
     if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.985f else 1f,
+            animationSpec = spring(stiffness = 600f),
+            label = "card_press"
+        )
         Surface(
             onClick = onClick,
-            modifier = modifier,
+            interactionSource = interactionSource,
+            modifier = modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
             shape = RoundedCornerShape(cornerRadius),
             color = tokens.cardFill,
             border = BorderStroke(1.dp, tokens.cardBorder),
-            shadowElevation = 0.dp,
+            shadowElevation = elevation,
             content = content
         )
     } else {
@@ -281,8 +339,27 @@ fun GlassCard(
             shape = RoundedCornerShape(cornerRadius),
             color = tokens.cardFill,
             border = BorderStroke(1.dp, tokens.cardBorder),
-            shadowElevation = 0.dp,
+            shadowElevation = elevation,
             content = content
         )
+    }
+}
+
+@Composable
+fun IconBadge(
+    icon: ImageVector,
+    tint: Color = LocalLifeOsTokens.current.accent,
+    containerColor: Color = LocalLifeOsTokens.current.pillFill,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        modifier = Modifier.size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+        }
     }
 }

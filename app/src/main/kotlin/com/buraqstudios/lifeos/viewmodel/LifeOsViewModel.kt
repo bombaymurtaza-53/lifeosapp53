@@ -8,6 +8,8 @@ import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.nlp.ParsedVoiceAction
 import com.buraqstudios.lifeos.nlp.VoiceCommandProcessor
 import com.buraqstudios.lifeos.service.ReminderReceiver
+import com.buraqstudios.lifeos.update.AppUpdateInfo
+import com.buraqstudios.lifeos.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -51,7 +53,53 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     private val _focusTaskTitle = MutableStateFlow("Deep Work Session")
     val focusTaskTitle: StateFlow<String> = _focusTaskTitle.asStateFlow()
 
+    // In-App OTA Update state
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
+    private val _updateProgress = MutableStateFlow(0f)
+    val updateProgress: StateFlow<Float> = _updateProgress.asStateFlow()
+
     private var timerJob: Job? = null
+
+    init {
+        checkForUpdates(manual = false)
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        viewModelScope.launch {
+            val found = AppUpdateManager.checkForUpdate(getApplication())
+            _availableUpdate.value = found
+            if (manual && found == null) {
+                showToast("You're on the latest Life OS v${AppUpdateManager.getCurrentVersionName(getApplication())}.")
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _availableUpdate.value ?: return
+        if (_isDownloadingUpdate.value) return
+        _isDownloadingUpdate.value = true
+        _updateProgress.value = 0f
+        viewModelScope.launch {
+            val file = AppUpdateManager.downloadApk(getApplication(), info.apkUrl) { p ->
+                _updateProgress.value = p
+            }
+            _isDownloadingUpdate.value = false
+            if (file != null) {
+                AppUpdateManager.installApk(getApplication(), file)
+            } else {
+                showToast("Failed to download update. Check your connection.")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _availableUpdate.value = null
+    }
 
     private fun updateAndSave(transform: (LifeOsState) -> LifeOsState) {
         _state.update { current ->

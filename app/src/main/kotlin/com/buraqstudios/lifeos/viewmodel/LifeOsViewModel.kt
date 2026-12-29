@@ -1,0 +1,498 @@
+package com.buraqstudios.lifeos.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.buraqstudios.lifeos.data.LifeOsRepository
+import com.buraqstudios.lifeos.model.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+enum class FocusMode(val label: String, val minutes: Int) {
+    DEEP_WORK("Deep Work", 25),
+    SHORT_REST("Short Rest", 5),
+    LONG_REST("Long Rest", 15)
+}
+
+class LifeOsViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = LifeOsRepository(application)
+
+    private val _state = MutableStateFlow(repo.loadState())
+    val state: StateFlow<LifeOsState> = _state.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    // Focus Studio live timer state
+    private val _focusMode = MutableStateFlow(FocusMode.DEEP_WORK)
+    val focusMode: StateFlow<FocusMode> = _focusMode.asStateFlow()
+
+    private val _focusSecondsLeft = MutableStateFlow(FocusMode.DEEP_WORK.minutes * 60)
+    val focusSecondsLeft: StateFlow<Int> = _focusSecondsLeft.asStateFlow()
+
+    private val _focusRunning = MutableStateFlow(false)
+    val focusRunning: StateFlow<Boolean> = _focusRunning.asStateFlow()
+
+    private val _focusTaskTitle = MutableStateFlow("Deep Work Session")
+    val focusTaskTitle: StateFlow<String> = _focusTaskTitle.asStateFlow()
+
+    private var timerJob: Job? = null
+
+    private fun updateAndSave(transform: (LifeOsState) -> LifeOsState) {
+        _state.update { current ->
+            val updated = transform(current)
+            repo.saveState(updated)
+            updated
+        }
+    }
+
+    fun showToast(msg: String) {
+        _toastMessage.value = msg
+    }
+
+    fun clearToast() {
+        _toastMessage.value = null
+    }
+
+    // Auth
+    fun login(email: String, name: String? = null) {
+        val cleanEmail = email.trim().ifEmpty { _state.value.profile.email }
+        val derivedName = name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: _state.value.profile.name.ifEmpty { cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() } }
+        updateAndSave { s ->
+            s.copy(
+                isLoggedIn = true,
+                profile = s.profile.copy(email = cleanEmail, name = derivedName)
+            )
+        }
+    }
+
+    fun signOut() {
+        updateAndSave { it.copy(isLoggedIn = false) }
+    }
+
+    // Theme & Profile
+    fun setPalette(palette: AppPalette) {
+        updateAndSave { it.copy(profile = it.profile.copy(palette = palette)) }
+    }
+
+    fun toggleDarkMode() {
+        updateAndSave { it.copy(profile = it.profile.copy(isDarkMode = !it.profile.isDarkMode)) }
+    }
+
+    fun setBlackHatMode(enabled: Boolean) {
+        updateAndSave { it.copy(profile = it.profile.copy(blackHatMode = enabled)) }
+    }
+
+    fun updateUpiDetails(upiId: String, payeeName: String, includeInEmails: Boolean) {
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    upiId = upiId.trim(),
+                    payeeName = payeeName.trim(),
+                    includeUpiInEmails = includeInEmails
+                )
+            )
+        }
+        showToast("UPI payment details saved.")
+    }
+
+    fun toggleReminders(browser: Boolean? = null, email: Boolean? = null) {
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    browserReminders = browser ?: it.profile.browserReminders,
+                    emailReminders = email ?: it.profile.emailReminders
+                )
+            )
+        }
+    }
+
+    // Tasks
+    fun addTask(title: String, category: String, priority: TaskPriority) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val newTask = TaskItem(
+            id = UUID.randomUUID().toString(),
+            title = clean,
+            category = category,
+            priority = priority,
+            isDone = false,
+            inTimetable = false,
+            createdAt = LocalDate.now().toString()
+        )
+        updateAndSave { it.copy(tasks = listOf(newTask) + it.tasks) }
+        showToast("Task added.")
+    }
+
+    fun toggleTaskDone(taskId: String) {
+        var awarded = false
+        updateAndSave { s ->
+            val updated = s.tasks.map { t ->
+                if (t.id == taskId) {
+                    if (!t.isDone) awarded = true
+                    t.copy(isDone = !t.isDone)
+                } else t
+            }
+            s.copy(
+                tasks = updated,
+                profile = if (awarded) s.profile.copy(xp = s.profile.xp + 25) else s.profile
+            )
+        }
+        if (awarded) showToast("Task completed! +25 XP awarded.")
+    }
+
+    fun deleteTask(taskId: String) {
+        updateAndSave { s -> s.copy(tasks = s.tasks.filterNot { it.id == taskId }) }
+    }
+
+    fun scheduleTaskToTimetable(task: TaskItem, time: String = "09:00", date: String = LocalDate.now().toString()) {
+        val block = TimeBlockItem(
+            id = UUID.randomUUID().toString(),
+            date = date,
+            time = time,
+            title = task.title,
+            category = task.category
+        )
+        updateAndSave { s ->
+            s.copy(
+                tasks = s.tasks.map { if (it.id == task.id) it.copy(inTimetable = true) else it },
+                timeBlocks = s.timeBlocks + block
+            )
+        }
+        showToast("Added \"${task.title}\" to Timetable.")
+    }
+
+    fun resetTasks() {
+        updateAndSave { it.copy(tasks = emptyList()) }
+        showToast("Tasks data cleared.")
+    }
+
+    // Budget: Transactions
+    fun addTransaction(
+        amount: Double,
+        type: TransactionType,
+        date: String,
+        category: String,
+        description: String,
+        walletId: String,
+        eventTag: String
+    ) {
+        val tx = TransactionItem(
+            id = UUID.randomUUID().toString(),
+            amount = amount,
+            type = type,
+            date = date.ifBlank { LocalDate.now().toString() },
+            category = category,
+            description = description.ifBlank { category },
+            walletId = walletId,
+            eventTag = eventTag.trim().let { if (it.isNotEmpty() && !it.startsWith("#")) "#$it" else it }
+        )
+        updateAndSave { s ->
+            val updatedWallets = s.wallets.map { w ->
+                if (w.id == walletId) {
+                    val delta = if (type == TransactionType.INCOME) amount else -amount
+                    w.copy(balance = w.balance + delta)
+                } else w
+            }
+            s.copy(
+                transactions = listOf(tx) + s.transactions,
+                wallets = updatedWallets
+            )
+        }
+        showToast("Transaction added.")
+    }
+
+    fun deleteTransaction(txId: String) {
+        updateAndSave { s -> s.copy(transactions = s.transactions.filterNot { it.id == txId }) }
+    }
+
+    fun addWallet(name: String, walletType: String, startingBalance: Double) {
+        if (name.isBlank()) return
+        val w = WalletItem(UUID.randomUUID().toString(), name.trim(), walletType, startingBalance)
+        updateAndSave { it.copy(wallets = it.wallets + w) }
+        showToast("Wallet added.")
+    }
+
+    fun addBorrowLend(isLent: Boolean, personName: String, amount: Double, dueDate: String, email: String) {
+        if (personName.isBlank() || amount <= 0) return
+        val item = BorrowLendItem(
+            id = UUID.randomUUID().toString(),
+            isLent = isLent,
+            personName = personName.trim(),
+            amount = amount,
+            dueDate = dueDate,
+            email = email.trim(),
+            isPaid = false
+        )
+        updateAndSave { it.copy(borrowLends = listOf(item) + it.borrowLends) }
+        showToast("Borrow & Lend record saved.")
+    }
+
+    fun toggleBorrowLendPaid(id: String) {
+        updateAndSave { s ->
+            s.copy(borrowLends = s.borrowLends.map { if (it.id == id) it.copy(isPaid = !it.isPaid) else it })
+        }
+    }
+
+    fun deleteBorrowLend(id: String) {
+        updateAndSave { s -> s.copy(borrowLends = s.borrowLends.filterNot { it.id == id }) }
+    }
+
+    fun addBillSplit(title: String, totalAmount: Double, participantsRaw: String) {
+        val participants = participantsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (title.isBlank() || totalAmount <= 0 || participants.isEmpty()) return
+        val share = totalAmount / participants.size
+        val split = BillSplitItem(
+            id = UUID.randomUUID().toString(),
+            title = title.trim(),
+            totalAmount = totalAmount,
+            participants = participants,
+            sharePerPerson = share,
+            createdAt = LocalDate.now().toString()
+        )
+        updateAndSave { it.copy(billSplits = listOf(split) + it.billSplits) }
+        showToast("Bill split saved (₹${"%.0f".format(share)} each).")
+    }
+
+    fun resetBudget() {
+        updateAndSave {
+            it.copy(
+                transactions = emptyList(),
+                borrowLends = emptyList(),
+                billSplits = emptyList()
+            )
+        }
+        showToast("Budget data reset.")
+    }
+
+    // Timetable
+    fun addTimeBlock(date: String, time: String, title: String, category: String) {
+        if (title.isBlank()) return
+        val block = TimeBlockItem(UUID.randomUUID().toString(), date, time, title.trim(), category, false)
+        updateAndSave { it.copy(timeBlocks = (it.timeBlocks + block).sortedBy { b -> b.time }) }
+        showToast("Time block added.")
+    }
+
+    fun toggleTimeBlockDone(id: String) {
+        updateAndSave { s ->
+            s.copy(timeBlocks = s.timeBlocks.map { if (it.id == id) it.copy(isDone = !it.isDone) else it })
+        }
+    }
+
+    fun deleteTimeBlock(id: String) {
+        updateAndSave { s -> s.copy(timeBlocks = s.timeBlocks.filterNot { it.id == id }) }
+    }
+
+    fun copyTimetableDay(fromDate: String, toDate: String) {
+        val source = _state.value.timeBlocks.filter { it.date == fromDate }
+        if (source.isEmpty()) {
+            showToast("No blocks to copy on $fromDate.")
+            return
+        }
+        val copies = source.map {
+            it.copy(id = UUID.randomUUID().toString(), date = toDate, isDone = false)
+        }
+        updateAndSave { it.copy(timeBlocks = it.timeBlocks + copies) }
+        showToast("Copied ${copies.size} blocks to $toDate.")
+    }
+
+    // Journal & Plugins
+    fun saveJournalEntry(date: String, dayType: String, title: String, notes: String) {
+        val existing = _state.value.journalEntries[date] ?: JournalEntry(date)
+        val updated = existing.copy(dayType = dayType, title = title, notes = notes)
+        updateAndSave { it.copy(journalEntries = it.journalEntries + (date to updated)) }
+        showToast("Journal saved.")
+    }
+
+    fun toggleAttendance(date: String) {
+        val existing = _state.value.journalEntries[date] ?: JournalEntry(date)
+        val updated = existing.copy(attendanceMarked = !existing.attendanceMarked)
+        updateAndSave { it.copy(journalEntries = it.journalEntries + (date to updated)) }
+    }
+
+    fun toggleNamaz(date: String, prayer: String) {
+        val existing = _state.value.journalEntries[date] ?: JournalEntry(date)
+        val set = existing.namazCompleted.toMutableSet()
+        if (!set.add(prayer)) set.remove(prayer)
+        val updated = existing.copy(namazCompleted = set.toList())
+        updateAndSave { it.copy(journalEntries = it.journalEntries + (date to updated)) }
+    }
+
+    fun addHifzRecord(
+        practiceType: String,
+        progress: String,
+        surah: Int,
+        fromAyah: Int,
+        toAyah: Int,
+        juz: Int,
+        notes: String,
+        date: String
+    ) {
+        val rec = HifzRecord(
+            UUID.randomUUID().toString(),
+            practiceType,
+            progress,
+            surah,
+            fromAyah,
+            toAyah,
+            juz,
+            notes,
+            date
+        )
+        updateAndSave { it.copy(hifzRecords = listOf(rec) + it.hifzRecords) }
+        showToast("Qur'an practice recorded.")
+    }
+
+    fun togglePlugin(attendance: Boolean? = null, namaz: Boolean? = null, hifz: Boolean? = null) {
+        updateAndSave {
+            it.copy(
+                plugins = it.plugins.copy(
+                    attendanceEnabled = attendance ?: it.plugins.attendanceEnabled,
+                    namazEnabled = namaz ?: it.plugins.namazEnabled,
+                    hifzEnabled = hifz ?: it.plugins.hifzEnabled
+                )
+            )
+        }
+    }
+
+    fun addCustomDayType(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        updateAndSave {
+            val list = (it.plugins.customDayTypes + clean).distinct()
+            it.copy(plugins = it.plugins.copy(customDayTypes = list))
+        }
+        showToast("Added \"$clean\" option.")
+    }
+
+    // Health
+    fun logHealth(sleepHours: Float, workoutMinutes: Int, workoutType: String, calories: Int, protein: Int) {
+        val today = LocalDate.now().toString()
+        val entry = HealthEntry(
+            id = UUID.randomUUID().toString(),
+            date = today,
+            sleepHours = sleepHours,
+            workoutMinutes = workoutMinutes,
+            workoutType = workoutType,
+            calories = calories,
+            proteinGrams = protein
+        )
+        updateAndSave { s ->
+            val filtered = s.healthEntries.filterNot { it.date == today }
+            s.copy(healthEntries = listOf(entry) + filtered)
+        }
+        showToast("Health log saved for today.")
+    }
+
+    // Focus Studio
+    fun selectFocusMode(mode: FocusMode) {
+        timerJob?.cancel()
+        _focusRunning.value = false
+        _focusMode.value = mode
+        _focusSecondsLeft.value = mode.minutes * 60
+    }
+
+    fun setFocusTask(title: String) {
+        _focusTaskTitle.value = title
+    }
+
+    fun toggleFocusTimer() {
+        if (_focusRunning.value) {
+            timerJob?.cancel()
+            _focusRunning.value = false
+        } else {
+            _focusRunning.value = true
+            timerJob = viewModelScope.launch {
+                while (_focusSecondsLeft.value > 0 && _focusRunning.value) {
+                    delay(1000L)
+                    _focusSecondsLeft.value -= 1
+                }
+                if (_focusSecondsLeft.value == 0) {
+                    _focusRunning.value = false
+                    val completed = FocusSession(
+                        id = UUID.randomUUID().toString(),
+                        taskTitle = _focusTaskTitle.value,
+                        mode = _focusMode.value.label,
+                        durationMinutes = _focusMode.value.minutes,
+                        completedAt = LocalDate.now().toString()
+                    )
+                    updateAndSave {
+                        it.copy(
+                            focusSessions = listOf(completed) + it.focusSessions,
+                            profile = it.profile.copy(xp = it.profile.xp + 30)
+                        )
+                    }
+                    showToast("Focus sprint complete! +30 XP awarded.")
+                }
+            }
+        }
+    }
+
+    fun resetFocusTimer() {
+        timerJob?.cancel()
+        _focusRunning.value = false
+        _focusSecondsLeft.value = _focusMode.value.minutes * 60
+    }
+
+    // Assistant
+    fun sendAssistantMessage(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val userMsg = ChatMessage(UUID.randomUUID().toString(), true, clean, now)
+
+        val replyText = processAssistantCommand(clean)
+        val botMsg = ChatMessage(UUID.randomUUID().toString(), false, replyText, now)
+
+        updateAndSave { it.copy(chatMessages = it.chatMessages + userMsg + botMsg) }
+    }
+
+    private fun processAssistantCommand(input: String): String {
+        val lower = input.lowercase()
+        val s = _state.value
+
+        if (lower.startsWith("add task ") || lower.startsWith("create task ")) {
+            val title = input.substringAfter("task ").trim()
+            if (title.isNotEmpty()) {
+                addTask(title, "General", TaskPriority.MEDIUM)
+                return "Done! Added \"$title\" to your Tasks with Medium priority."
+            }
+        }
+
+        val expenseRegex = Regex("""(?:spent|expense|paid)\s*₹?\s*(\d+(?:\.\d+)?)\s*(?:on|for)?\s*(.*)""", RegexOption.IGNORE_CASE)
+        expenseRegex.find(input)?.let { match ->
+            val amt = match.groupValues[1].toDoubleOrNull()
+            val desc = match.groupValues[2].trim().ifEmpty { "Quick Expense" }
+            if (amt != null && amt > 0) {
+                val walletId = s.wallets.firstOrNull()?.id ?: ""
+                addTransaction(amt, TransactionType.EXPENSE, LocalDate.now().toString(), "Other", desc, walletId, "")
+                return "Logged expense of ₹${"%.0f".format(amt)} for \"$desc\"."
+            }
+        }
+
+        if (lower.contains("spend") || lower.contains("budget") || lower.contains("expense")) {
+            val totalExp = s.transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+            val totalInc = s.transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+            val walletTotal = s.wallets.sumOf { it.balance }
+            return "Here is your financial snapshot:\n• Total Expenses: ₹${"%.0f".format(totalExp)}\n• Total Income: ₹${"%.0f".format(totalInc)}\n• Combined Wallet Balance: ₹${"%.0f".format(walletTotal)}"
+        }
+
+        if (lower.contains("priorit") || lower.contains("task") || lower.contains("plan")) {
+            val open = s.tasks.filter { !it.isDone }
+            if (open.isEmpty()) return "You have no open tasks right now! Great job staying ahead."
+            val top = open.take(4).joinToString("\n") { "• ${it.title} (${it.priority.label})" }
+            return "You have ${open.size} open tasks. Top priorities:\n$top"
+        }
+
+        return "Got it! I can help you right away — try:\n• \"Add task Read Surah Mulk\"\n• \"Spent 150 on food\"\n• \"What are my priorities?\"\n• \"How much did I spend?\""
+    }
+}

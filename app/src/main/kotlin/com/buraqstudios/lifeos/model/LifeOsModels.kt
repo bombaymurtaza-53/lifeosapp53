@@ -1,0 +1,183 @@
+package com.buraqstudios.lifeos.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class AppPalette(val label: String) {
+    BLUE("Blue"),
+    BROWN("Brown"),
+    PEACH("Peach")
+}
+
+@Serializable
+enum class TaskPriority(val label: String) {
+    HIGH("High"),
+    MEDIUM("Med"),
+    LOW("Low")
+}
+
+@Serializable
+data class TaskItem(
+    val id: String,
+    val title: String,
+    val category: String = "General",
+    val priority: TaskPriority = TaskPriority.MEDIUM,
+    val isDone: Boolean = false,
+    val inTimetable: Boolean = false,
+    val createdAt: String = "2026-12-30"
+)
+
+@Serializable
+enum class TransactionType(val label: String) {
+    EXPENSE("Expense"),
+    INCOME("Income")
+}
+
+@Serializable
+data class TransactionItem(
+    val id: String,
+    val amount: Double,
+    val type: TransactionType = TransactionType.EXPENSE,
+    val date: String,
+    val category: String = "Other",
+    val description: String,
+    val walletId: String = "",
+    val eventTag: String = ""
+)
+
+@Serializable
+data class WalletItem(
+    val id: String,
+    val name: String,
+    val walletType: String = "Cash Wallet",
+    val balance: Double = 0.0
+)
+
+@Serializable
+data class BorrowLendItem(
+    val id: String,
+    val isLent: Boolean = true,
+    val personName: String,
+    val amount: Double,
+    val dueDate: String = "",
+    val email: String = "",
+    val isPaid: Boolean = false
+)
+
+@Serializable
+data class BillSplitItem(
+    val id: String,
+    val title: String,
+    val totalAmount: Double,
+    val participants: List<String>,
+    val sharePerPerson: Double,
+    val createdAt: String = "2026-12-30"
+)
+
+@Serializable
+data class TimeBlockItem(
+    val id: String,
+    val date: String,
+    val time: String,
+    val title: String,
+    val category: String = "General",
+    val isDone: Boolean = false
+)
+
+@Serializable
+data class HifzRecord(
+    val id: String,
+    val practiceType: String = "New memorization",
+    val progress: String = "Practising",
+    val surahNumber: Int = 1,
+    val fromAyah: Int = 1,
+    val toAyah: Int = 7,
+    val juz: Int = 1,
+    val notes: String = "",
+    val date: String = "2026-12-30"
+)
+
+@Serializable
+data class JournalEntry(
+    val date: String,
+    val dayType: String = "Weekday",
+    val title: String = "",
+    val notes: String = "",
+    val attendanceMarked: Boolean = false,
+    val namazCompleted: List<String> = emptyList()
+)
+
+@Serializable
+data class HealthEntry(
+    val id: String,
+    val date: String,
+    val sleepHours: Float = 7.0f,
+    val workoutMinutes: Int = 0,
+    val workoutType: String = "Walk",
+    val calories: Int = 2000,
+    val proteinGrams: Int = 80
+)
+
+@Serializable
+data class FocusSession(
+    val id: String,
+    val taskTitle: String,
+    val mode: String,
+    val durationMinutes: Int,
+    val completedAt: String
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val timestamp: String
+)
+
+@Serializable
+data class ToolkitPlugins(
+    val attendanceEnabled: Boolean = true,
+    val namazEnabled: Boolean = true,
+    val hifzEnabled: Boolean = true,
+    val customDayTypes: List<String> = listOf("Weekday", "Weekend", "Holiday", "Exam Day")
+)
+
+@Serializable
+data class UserProfile(
+    val name: String = "Murtaza Pvt",
+    val email: String = "bombaymurtaza@gmail.com",
+    val upiId: String = "bombaymurtaza@okaxis",
+    val payeeName: String = "Murtaza PVT",
+    val includeUpiInEmails: Boolean = true,
+    val palette: AppPalette = AppPalette.BLUE,
+    val isDarkMode: Boolean = false,
+    val blackHatMode: Boolean = false,
+    val browserReminders: Boolean = true,
+    val emailReminders: Boolean = true,
+    val xp: Int = 175
+)
+
+@Serializable
+data class LifeOsState(
+    val isLoggedIn: Boolean = true,
+    val profile: UserProfile = UserProfile(),
+    val plugins: ToolkitPlugins = ToolkitPlugins(),
+    val tasks: List<TaskItem> = emptyList(),
+    val transactions: List<TransactionItem> = emptyList(),
+    val wallets: List<WalletItem> = emptyList(),
+    val borrowLends: List<BorrowLendItem> = emptyList(),
+    val billSplits: List<BillSplitItem> = emptyList(),
+    val timeBlocks: List<TimeBlockItem> = emptyList(),
+    val journalEntries: Map<String, JournalEntry> = emptyMap(),
+    val hifzRecords: List<HifzRecord> = emptyList(),
+    val healthEntries: List<HealthEntry> = emptyList(),
+    val focusSessions: List<FocusSession> = emptyList(),
+    val chatMessages: List<ChatMessage> = emptyList(),
+    val categoryBudgets: Map<String, Double> = mapOf(
+        "Food" to 4000.0,
+        "Transport" to 1500.0,
+        "Shopping" to 3000.0,
+        "Other" to 2000.0
+    )
+)

@@ -446,6 +446,13 @@ fun LifeOsTopBar(
                         fontSize = 16.sp
                     )
                     Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(tokens.cardBorder)
+                    )
+                    Spacer(Modifier.width(10.dp))
                 }
 
                 Text(

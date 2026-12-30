@@ -7,8 +7,9 @@ import com.buraqstudios.lifeos.data.LifeOsRepository
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.nlp.ParsedVoiceAction
 import com.buraqstudios.lifeos.nlp.VoiceCommandProcessor
-import com.buraqstudios.lifeos.service.NotificationTxParser
 import com.buraqstudios.lifeos.service.ReminderReceiver
+import com.buraqstudios.lifeos.service.UpiNotificationScanner
+import com.buraqstudios.lifeos.service.UpiScanResult
 import com.buraqstudios.lifeos.update.AppUpdateInfo
 import com.buraqstudios.lifeos.update.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -791,19 +792,24 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun simulateTestBankNotification() {
-        val sampleTitle = "HDFC Bank UPI Alert"
-        val sampleText = "Rs. 245.00 debited from A/c **1234 to Swiggy via UPI Ref 634219"
-        val parsed = NotificationTxParser.parse(sampleTitle, sampleText) ?: return
-        val walletId = _state.value.wallets.firstOrNull()?.id.orEmpty()
-        addTransaction(
-            amount = parsed.amount,
-            type = parsed.type,
-            date = LocalDate.now().toString(),
-            category = parsed.category,
-            description = parsed.description,
-            walletId = walletId,
-            eventTag = "#auto"
+        val result = UpiNotificationScanner.scan(
+            packageName = "com.google.android.apps.nbu.paisa.user",
+            title = "Google Pay",
+            text = "Paid ₹245.00 to Swiggy via UPI Ref 6342198812"
         )
-        showToast("Auto-read test: ₹${"%.0f".format(parsed.amount)} (${parsed.category}) added to Budget!")
+        if (result is UpiScanResult.Accepted) {
+            val verified = result.tx
+            val walletId = _state.value.wallets.firstOrNull()?.id.orEmpty()
+            addTransaction(
+                amount = verified.amount,
+                type = verified.type,
+                date = LocalDate.now().toString(),
+                category = verified.category,
+                description = "${verified.counterparty} · ${verified.transactionId}",
+                walletId = walletId,
+                eventTag = "#upi"
+            )
+            showToast("UPI Verified: ₹${"%.0f".format(verified.amount)} (${verified.category}) added!")
+        }
     }
 }

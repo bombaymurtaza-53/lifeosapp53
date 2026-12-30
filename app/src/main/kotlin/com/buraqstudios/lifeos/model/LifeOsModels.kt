@@ -169,6 +169,25 @@ data class UserProfile(
 )
 
 @Serializable
+enum class UpiAuditStatus {
+    ACCEPTED,
+    REJECTED,
+    DUPLICATE
+}
+
+@Serializable
+data class UpiAuditEntry(
+    val id: String,
+    val timestamp: String,
+    val appName: String,
+    val packageName: String,
+    val status: UpiAuditStatus,
+    val reason: String,
+    val amount: Double? = null,
+    val rawSnippet: String = ""
+)
+
+@Serializable
 data class LifeOsState(
     val isLoggedIn: Boolean = true,
     val profile: UserProfile = UserProfile(),
@@ -184,6 +203,8 @@ data class LifeOsState(
     val healthEntries: List<HealthEntry> = emptyList(),
     val focusSessions: List<FocusSession> = emptyList(),
     val chatMessages: List<ChatMessage> = emptyList(),
+    val upiAuditLog: List<UpiAuditEntry> = emptyList(),
+    val upiFingerprints: List<String> = emptyList(),
     val categoryBudgets: Map<String, Double> = mapOf(
         "Food" to 4000.0,
         "Transport" to 1500.0,

@@ -1,0 +1,41 @@
+name: LifeOS
+options:
+  bundleIdPrefix: com.buraqstudios
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "2.2.1"
+    CURRENT_PROJECT_VERSION: "10"
+    DEVELOPMENT_TEAM: ""
+    PRODUCT_BUNDLE_IDENTIFIER: com.buraqstudios.lifeos
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_MACCATALYST: "NO"
+    INFOPLIST_FILE: LifeOS/Info.plist
+targets:
+  LifeOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: LifeOS
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - sdk: AuthenticationServices.framework
+      - sdk: LocalAuthentication.framework
+      - sdk: UserNotifications.framework
+      - sdk: AVFoundation.framework
+      - sdk: Speech.framework
+      - sdk: CoreHaptics.framework
+      - sdk: libsqlite3.tbd
+schemes:
+  LifeOS:
+    build:
+      targets:
+        LifeOS: all
+    archive:
+      config: Release

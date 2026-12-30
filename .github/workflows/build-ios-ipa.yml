@@ -1,0 +1,67 @@
+name: Build LifeOS iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build LifeOS iOS app (Release, unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project LifeOS.xcodeproj \
+            -scheme LifeOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/LifeOS.app Payload/
+          zip -qry LifeOS-v2.2.1-unsigned.ipa Payload
+          ls -lh LifeOS-v2.2.1-unsigned.ipa
+          cp LifeOS-v2.2.1-unsigned.ipa releases/LifeOS-v2.2.1-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-v2.2.1-IPA
+          path: releases/LifeOS-v2.2.1-unsigned.ipa
+
+      - name: Commit IPA to releases folder
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/LifeOS-v2.2.1-unsigned.ipa
+          git diff --cached --quiet || git commit -m "Publish LifeOS iOS v2.2.1 IPA [skip ci]"
+          git push

@@ -7,13 +7,43 @@ on:
       - 'ios/**'
       - '.github/workflows/build-ios-ipa.yml'
   workflow_dispatch:
+    inputs:
+      runner_label:
+        description: 'Runner label (macos-14, macos-15, macos-13, or self-hosted)'
+        required: false
+        default: 'macos-14'
 
 permissions:
   contents: write
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate iOS project files and AppIcon
+        run: |
+          test -f ios/project.yml
+          test -f ios/LifeOS/Info.plist
+          test -f ios/LifeOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+          python3 - <<'PY'
+          import struct
+          with open("ios/LifeOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png", "rb") as f:
+              data = f.read(32)
+          assert data[:8] == b"\x89PNG\r\n\x1a\n", "Not a PNG"
+          w, h, bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
+          assert (w, h) == (1024, 1024), f"Unexpected size: {(w, h)}"
+          assert color_type == 2, f"AppIcon must be opaque RGB (color_type=2), got {color_type}"
+          print(f"Preflight OK: {w}x{h} RGB (bit_depth={bit_depth})")
+          PY
+
   build-ipa:
-    runs-on: macos-latest
+    needs: preflight
+    runs-on: ${{ inputs.runner_label || 'macos-14' }}
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

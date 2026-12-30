@@ -164,6 +164,7 @@ data class UserProfile(
     val whatsappNumber: String = "",
     val smtpServerUrl: String = "http://10.0.2.2:8080",
     val autoReadNotifications: Boolean = true,
+    val alwaysVoiceOutput: Boolean = false,
     val xp: Int = 175
 )
 

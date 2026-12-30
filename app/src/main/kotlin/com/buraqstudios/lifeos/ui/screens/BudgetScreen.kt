@@ -49,7 +49,8 @@ fun BudgetScreen(
     onAddBillSplit: (String, Double, String) -> Unit,
     onResetBudget: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
-    onTestAutoRead: () -> Unit
+    onTestAutoRead: () -> Unit,
+    onSendBorrowReminder: (BorrowLendItem) -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
     var activeTab by remember { mutableStateOf(BudgetTab.OVERVIEW) }
@@ -414,12 +415,21 @@ fun BudgetScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { onToggleBorrowLendPaid(item.id) }, shape = RoundedCornerShape(10.dp)) {
-                                        Text(if (item.isPaid) "Reopen" else "Mark paid", fontSize = 12.sp)
-                                    }
-                                    TextButton(onClick = { onDeleteBorrowLend(item.id) }) {
-                                        Text("Delete", color = tokens.danger, fontSize = 12.sp)
-                                    }
-                                }
+                                         Text(if (item.isPaid) "Reopen" else "Mark paid", fontSize = 12.sp)
+                                     }
+                                     if (!item.isPaid) {
+                                         Button(
+                                             onClick = { onSendBorrowReminder(item) },
+                                             colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                                             shape = RoundedCornerShape(10.dp)
+                                         ) {
+                                             Text("Remind", fontSize = 12.sp)
+                                         }
+                                     }
+                                     TextButton(onClick = { onDeleteBorrowLend(item.id) }) {
+                                         Text("Delete", color = tokens.danger, fontSize = 12.sp)
+                                     }
+                                 }
                             }
                         }
                     }

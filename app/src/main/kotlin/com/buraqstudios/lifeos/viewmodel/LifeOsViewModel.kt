@@ -108,6 +108,7 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
             repo.saveState(updated)
             updated
         }
+        com.buraqstudios.lifeos.widget.LifeOsWidgetProvider.refreshAll(getApplication())
     }
 
     fun showToast(msg: String) {
@@ -534,6 +535,28 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleAutoReadNotifications(enabled: Boolean) {
         updateAndSave { it.copy(profile = it.profile.copy(autoReadNotifications = enabled)) }
+    }
+
+    fun toggleAlwaysVoiceOutput(enabled: Boolean) {
+        updateAndSave { it.copy(profile = it.profile.copy(alwaysVoiceOutput = enabled)) }
+    }
+
+    fun sendBorrowLendReminder(item: BorrowLendItem) {
+        val s = _state.value
+        val upiLine = if (s.profile.includeUpiInEmails && s.profile.upiId.isNotBlank()) {
+            "\n\nPay via UPI: ${s.profile.upiId} (${s.profile.payeeName})"
+        } else ""
+        val roleText = if (item.isLent) "is due to ${s.profile.name}" else "is owed by ${s.profile.name}"
+        val msg = "Hi ${item.personName}, reminder that ₹${"%.0f".format(item.amount)} $roleText" +
+            (if (item.dueDate.isNotBlank()) " (Due: ${item.dueDate})" else "") + ".$upiLine"
+
+        if (item.email.isNotBlank()) {
+            sendSmtpEmail("/api/email/payment", "Life OS Payment Reminder: ₹${"%.0f".format(item.amount)}", msg, item.email)
+        }
+        if (s.profile.whatsappReminders && s.profile.whatsappNumber.isNotBlank()) {
+            sendSmtpEmail("/api/whatsapp/remind", "WhatsApp Reminder", msg, s.profile.whatsappNumber)
+        }
+        showToast("Payment reminder sent for ${item.personName} (₹${"%.0f".format(item.amount)}).")
     }
 
     fun updateSmtpAndWhatsapp(smtpUrl: String, waNumber: String, waEnabled: Boolean) {

@@ -131,7 +131,11 @@ class MainActivity : ComponentActivity() {
                 blackHat = state.profile.blackHatMode
             ) {
                 when {
-                    showSplash -> SplashScreen(onFinished = { showSplash = false })
+                    showSplash -> SplashScreen(
+                        palette = state.profile.palette,
+                        blackHat = state.profile.blackHatMode,
+                        onFinished = { showSplash = false }
+                    )
                     !state.isLoggedIn -> AuthScreen(
                         currentPalette = state.profile.palette,
                         onSelectPalette = vm::setPalette,
@@ -147,6 +151,8 @@ class MainActivity : ComponentActivity() {
                                 LifeOsTopBar(
                                     pageTitle = pageTitle,
                                     userInitial = state.profile.name.take(1).uppercase().ifEmpty { "M" },
+                                    palette = state.profile.palette,
+                                    blackHat = state.profile.blackHatMode,
                                     isDark = state.profile.isDarkMode,
                                     showBack = showBack,
                                     onBack = { moreSubScreen = MoreSubScreen.MENU },
@@ -216,7 +222,8 @@ class MainActivity : ComponentActivity() {
                                             onAddBillSplit = vm::addBillSplit,
                                             onResetBudget = vm::resetBudget,
                                             onOpenNotificationAccess = openNotificationAccess,
-                                            onTestAutoRead = vm::simulateTestBankNotification
+                                            onTestAutoRead = vm::simulateTestBankNotification,
+                                            onSendBorrowReminder = vm::sendBorrowLendReminder
                                         )
 
                                         BottomTab.ASSISTANT -> AssistantScreen(
@@ -272,6 +279,7 @@ class MainActivity : ComponentActivity() {
                                                 onSaveUpi = vm::updateUpiDetails,
                                                 onSaveSmtpAndWhatsapp = vm::updateSmtpAndWhatsapp,
                                                 onToggleAutoRead = vm::toggleAutoReadNotifications,
+                                                onToggleAlwaysVoice = vm::toggleAlwaysVoiceOutput,
                                                 onOpenNotificationAccess = openNotificationAccess,
                                                 onSendTestEmail = {
                                                     vm.sendSmtpEmail(

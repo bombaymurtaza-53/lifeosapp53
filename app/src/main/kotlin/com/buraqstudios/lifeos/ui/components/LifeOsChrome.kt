@@ -47,7 +47,11 @@ enum class BottomTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun SplashScreen(onFinished: () -> Unit) {
+fun SplashScreen(
+    palette: AppPalette = AppPalette.BLUE,
+    blackHat: Boolean = false,
+    onFinished: () -> Unit
+) {
     val tokens = LocalLifeOsTokens.current
     var startAnim by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(
@@ -70,18 +74,17 @@ fun SplashScreen(onFinished: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = "LIFE OS",
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Black,
-                fontSize = 44.sp,
-                letterSpacing = (-1).sp,
-                color = tokens.accentDeep
+            LifeOsLogo(
+                palette = palette,
+                blackHat = blackHat,
+                iconSize = 64.dp,
+                fontSize = 36.sp
             )
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = "Built to Keep You Ahead.",
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = tokens.textMuted
             )
             Spacer(Modifier.height(22.dp))
@@ -136,20 +139,12 @@ fun AuthScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "LIFE OS",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 22.sp,
-                        color = tokens.accent
-                    )
-                    Text(
-                        text = "Built to Keep You Ahead.",
-                        fontSize = 10.sp,
-                        color = tokens.textMuted
-                    )
-                }
+                LifeOsLogo(
+                    palette = currentPalette,
+                    blackHat = false,
+                    iconSize = 32.dp,
+                    fontSize = 19.sp
+                )
 
                 Surface(
                     shape = CircleShape,
@@ -407,6 +402,8 @@ private fun PaletteDot(color: Color, selected: Boolean, onClick: () -> Unit) {
 fun LifeOsTopBar(
     pageTitle: String,
     userInitial: String,
+    palette: AppPalette,
+    blackHat: Boolean,
     isDark: Boolean,
     showBack: Boolean,
     onBack: () -> Unit,
@@ -442,21 +439,12 @@ fun LifeOsTopBar(
                     }
                     Spacer(Modifier.width(4.dp))
                 } else {
-                    Column {
-                        Text(
-                            text = "LIFE OS",
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 17.sp,
-                            letterSpacing = (-0.5).sp,
-                            color = tokens.accentDeep
-                        )
-                        Text(
-                            text = "Built to Keep You Ahead.",
-                            fontSize = 8.sp,
-                            color = tokens.textMuted
-                        )
-                    }
+                    LifeOsLogo(
+                        palette = palette,
+                        blackHat = blackHat,
+                        iconSize = 28.dp,
+                        fontSize = 16.sp
+                    )
                     Spacer(Modifier.width(10.dp))
                 }
 

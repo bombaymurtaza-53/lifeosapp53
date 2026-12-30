@@ -649,6 +649,7 @@ fun ProfileSettingsScreen(
     onSaveUpi: (String, String, Boolean) -> Unit,
     onSaveSmtpAndWhatsapp: (String, String, Boolean) -> Unit,
     onToggleAutoRead: (Boolean) -> Unit,
+    onToggleAlwaysVoice: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onSendTestEmail: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -763,6 +764,10 @@ fun ProfileSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = state.profile.emailReminders, onCheckedChange = { onToggleReminders(null, it) })
                     Text("Email my scheduled reminders (Python SMTP)", fontSize = 13.sp, color = tokens.textPrimary)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = state.profile.alwaysVoiceOutput, onCheckedChange = onToggleAlwaysVoice)
+                    Text("Always-on voice output for reminders & alerts", fontSize = 13.sp, color = tokens.textPrimary)
                 }
             }
         }

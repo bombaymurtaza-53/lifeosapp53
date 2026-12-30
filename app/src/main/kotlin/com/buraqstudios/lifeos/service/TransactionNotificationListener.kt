@@ -103,6 +103,22 @@ class TransactionNotificationListener : NotificationListenerService() {
             )
         )
 
+        postAutoTxNotification(parsed.amount, parsed.category, parsed.description)
+        com.buraqstudios.lifeos.widget.LifeOsWidgetProvider.refreshAll(applicationContext)
         sendBroadcast(Intent(ACTION_AUTO_TX_ADDED).setPackage(packageName))
+    }
+
+    private fun postAutoTxNotification(amount: Double, category: String, desc: String) {
+        val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        nm.createNotificationChannel(
+            android.app.NotificationChannel("lifeos_auto_tx", "Auto-Read Transactions", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val notif = androidx.core.app.NotificationCompat.Builder(this, "lifeos_auto_tx")
+            .setSmallIcon(android.R.drawable.ic_menu_info_details)
+            .setContentTitle("Auto-Captured: ₹${"%.0f".format(amount)} ($category)")
+            .setContentText("$desc · Tap to edit category or event tag")
+            .setAutoCancel(true)
+            .build()
+        nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
     }
 }

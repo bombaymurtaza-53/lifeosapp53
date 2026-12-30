@@ -510,16 +510,28 @@ fun LifeOsBottomBar(
     onSelectTab: (BottomTab) -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Surface(
             color = tokens.cardFill,
-            border = BorderStroke(0.5.dp, tokens.cardBorder),
-            shadowElevation = if (tokens.isDark) 0.dp else 4.dp
+            shape = RoundedCornerShape(26.dp),
+            border = BorderStroke(
+                1.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(tokens.specularTop, tokens.cardBorder)
+                )
+            ),
+            shadowElevation = if (tokens.isDark) 0.dp else 10.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -527,18 +539,18 @@ fun LifeOsBottomBar(
                     val selected = tab == currentTab
                     Surface(
                         onClick = { onSelectTab(tab) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = if (selected) tokens.pillFill else Color.Transparent
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = if (selected) tokens.accent else tokens.textMuted,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -553,6 +565,7 @@ fun LifeOsBottomBar(
             }
         }
     }
+}
 
 
 @Composable

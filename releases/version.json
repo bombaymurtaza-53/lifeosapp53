@@ -1,6 +1,6 @@
 {
-  "versionCode": 5,
-  "versionName": "1.5.0",
-  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v1.5.0-debug.apk",
-  "releaseNotes": "Liquid Glass realism with specular edge highlights, 24-hour clock in Timetable & Tasks, Android 13+ runtime notification permission, and reliable voice notification playback."
+  "versionCode": 6,
+  "versionName": "2.0.0",
+  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v2.0.0-debug.apk",
+  "releaseNotes": "LifeOS 2.0: Neo-Tactile × Liquid Glass × Editorial Minimalism UI evolution, Bento Modular Home Dashboard, floating pill navigation, and monochrome themed app icon."
 }

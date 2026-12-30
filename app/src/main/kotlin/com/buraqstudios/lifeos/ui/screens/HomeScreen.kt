@@ -9,7 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,9 +25,12 @@ import com.buraqstudios.lifeos.model.TaskPriority
 import com.buraqstudios.lifeos.model.TransactionType
 import com.buraqstudios.lifeos.ui.theme.EditorialStatRing
 import com.buraqstudios.lifeos.ui.theme.GlassCard
+import com.buraqstudios.lifeos.ui.theme.GradientProgressBar
 import com.buraqstudios.lifeos.ui.theme.IconBadge
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
+import com.buraqstudios.lifeos.ui.theme.StaggeredEntrance
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -37,11 +40,18 @@ fun HomeScreen(
     onOpenTimetable: () -> Unit,
     onOpenJournal: () -> Unit,
     onOpenBudget: () -> Unit,
-    onOpenAssistant: () -> Unit
+    onOpenAssistant: () -> Unit,
+    onOpenGoals: () -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
     val todayDate = LocalDate.now()
     val formattedDate = todayDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))
+    val hour = LocalTime.now().hour
+    val greeting = when {
+        hour < 12 -> "Good morning"
+        hour < 17 -> "Good afternoon"
+        else -> "Good evening"
+    }
     val openTasks = state.tasks.filter { !it.isDone }
     val doneCount = state.tasks.count { it.isDone }
     val totalCount = state.tasks.size
@@ -64,48 +74,50 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Editorial Greeting Header + XP Pill
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = formattedDate.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.accent
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Good morning, ${state.profile.name}",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.textPrimary
-                )
-                Text(
-                    text = "Calmness, clarity, and intentional focus.",
-                    fontSize = 13.sp,
-                    color = tokens.textMuted
-                )
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = tokens.pillFill,
-                border = BorderStroke(1.dp, tokens.cardBorder)
+        StaggeredEntrance(delayMillis = 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Outlined.Bolt, null, tint = tokens.accent, modifier = Modifier.size(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${state.profile.xp} XP",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tokens.accent,
-                        style = TextStyle(fontFeatureSettings = "tnum")
+                        text = formattedDate.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.accent
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "$greeting, ${state.profile.name}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = tokens.textPrimary
+                    )
+                    Text(
+                        text = "Calmness, clarity, and intentional focus.",
+                        fontSize = 13.sp,
+                        color = tokens.textMuted
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = tokens.pillFill,
+                    border = BorderStroke(1.dp, tokens.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Bolt, null, tint = tokens.accent, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "${state.profile.xp} XP",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.accent,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
                 }
             }
         }
@@ -190,7 +202,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        IconBadge(Icons.Outlined.Checklist, size = 34.dp, iconSize = 18.dp)
+                        IconBadge(Icons.Rounded.Checklist, size = 34.dp, iconSize = 18.dp)
                         Text("Your priorities", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                     }
                     TextButton(onClick = onOpenTasks) {
@@ -260,7 +272,7 @@ fun HomeScreen(
         ) {
             GlassCard(modifier = Modifier.weight(1f), onClick = onOpenTimetable) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconBadge(Icons.Outlined.Schedule, size = 34.dp, iconSize = 18.dp)
+                    IconBadge(Icons.Rounded.Schedule, size = 34.dp, iconSize = 18.dp)
                     Text("Schedule", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                     Text(
                         text = if (todayBlocks.isEmpty()) "No blocks today" else "${todayBlocks.size} blocks (24h)",
@@ -272,13 +284,35 @@ fun HomeScreen(
 
             GlassCard(modifier = Modifier.weight(1f), onClick = onOpenJournal) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconBadge(Icons.Outlined.Book, size = 34.dp, iconSize = 18.dp)
+                    IconBadge(Icons.Rounded.Book, size = 34.dp, iconSize = 18.dp)
                     Text("Journal", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                     Text(
                         text = "Namaz, Hifz & diary",
                         fontSize = 12.sp,
                         color = tokens.textMuted
                     )
+                }
+            }
+        }
+
+        if (state.plugins.goalsEnabled && state.goals.isNotEmpty()) {
+            val topGoal = state.goals.firstOrNull { !it.isCompleted } ?: state.goals.first()
+            val ratio = (topGoal.currentValue / topGoal.targetValue.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenGoals) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconBadge(Icons.Rounded.Flag, size = 32.dp, iconSize = 16.dp)
+                            Text("Goals (${topGoal.cadence.label})", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                        }
+                        Text("${state.goals.count { it.isCompleted }}/${state.goals.size} done", fontSize = 12.sp, color = tokens.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(topGoal.title, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = tokens.textPrimary)
+                    GradientProgressBar(progress = ratio, height = 6.dp)
                 }
             }
         }
@@ -291,7 +325,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    IconBadge(Icons.Outlined.AutoAwesome, size = 40.dp, iconSize = 20.dp)
+                    IconBadge(Icons.Rounded.AutoAwesome, size = 40.dp, iconSize = 20.dp)
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text("Ask Buraq", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)

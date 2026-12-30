@@ -141,19 +141,53 @@ data class ChatMessage(
 )
 
 @Serializable
+enum class GoalCadence(val label: String) {
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    MONTHLY("Monthly"),
+    YEARLY("Yearly")
+}
+
+@Serializable
+data class GoalItem(
+    val id: String,
+    val title: String,
+    val cadence: GoalCadence = GoalCadence.DAILY,
+    val targetValue: Float = 1f,
+    val currentValue: Float = 0f,
+    val unit: String = "times",
+    val category: String = "General",
+    val isCompleted: Boolean = false,
+    val createdAt: String = "2026-12-30",
+    val lastUpdated: String = "2026-12-30"
+)
+
+@Serializable
+data class SavedCardItem(
+    val id: String,
+    val cardName: String,
+    val last4: String,
+    val network: String = "Visa",
+    val cardType: String = "Debit Card"
+)
+
+@Serializable
 data class ToolkitPlugins(
     val attendanceEnabled: Boolean = true,
     val namazEnabled: Boolean = true,
     val hifzEnabled: Boolean = true,
+    val goalsEnabled: Boolean = true,
     val customDayTypes: List<String> = listOf("Weekday", "Weekend", "Holiday", "Exam Day")
 )
 
 @Serializable
 data class UserProfile(
-    val name: String = "Murtaza Pvt",
-    val email: String = "bombaymurtaza@gmail.com",
-    val upiId: String = "bombaymurtaza@okaxis",
-    val payeeName: String = "Murtaza PVT",
+    val userId: String = "",
+    val authProvider: String = "email",
+    val name: String = "Life OS User",
+    val email: String = "",
+    val upiId: String = "",
+    val payeeName: String = "",
     val includeUpiInEmails: Boolean = true,
     val palette: AppPalette = AppPalette.BLUE,
     val isDarkMode: Boolean = false,
@@ -164,8 +198,13 @@ data class UserProfile(
     val whatsappNumber: String = "",
     val smtpServerUrl: String = "http://10.0.2.2:8080",
     val autoReadNotifications: Boolean = true,
-    val alwaysVoiceOutput: Boolean = false,
-    val xp: Int = 175
+    val alwaysVoiceOutput: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val passkeyEnabled: Boolean = false,
+    val passkeyPinHash: String = "",
+    val biometricEnabled: Boolean = true,
+    val lockOnBackground: Boolean = true,
+    val xp: Int = 0
 )
 
 @Serializable
@@ -189,12 +228,13 @@ data class UpiAuditEntry(
 
 @Serializable
 data class LifeOsState(
-    val isLoggedIn: Boolean = true,
+    val isLoggedIn: Boolean = false,
     val profile: UserProfile = UserProfile(),
     val plugins: ToolkitPlugins = ToolkitPlugins(),
     val tasks: List<TaskItem> = emptyList(),
     val transactions: List<TransactionItem> = emptyList(),
     val wallets: List<WalletItem> = emptyList(),
+    val savedCards: List<SavedCardItem> = emptyList(),
     val borrowLends: List<BorrowLendItem> = emptyList(),
     val billSplits: List<BillSplitItem> = emptyList(),
     val timeBlocks: List<TimeBlockItem> = emptyList(),
@@ -202,6 +242,7 @@ data class LifeOsState(
     val hifzRecords: List<HifzRecord> = emptyList(),
     val healthEntries: List<HealthEntry> = emptyList(),
     val focusSessions: List<FocusSession> = emptyList(),
+    val goals: List<GoalItem> = emptyList(),
     val chatMessages: List<ChatMessage> = emptyList(),
     val upiAuditLog: List<UpiAuditEntry> = emptyList(),
     val upiFingerprints: List<String> = emptyList(),
@@ -209,6 +250,7 @@ data class LifeOsState(
         "Food" to 4000.0,
         "Transport" to 1500.0,
         "Shopping" to 3000.0,
+        "Bills" to 2500.0,
         "Other" to 2000.0
     )
 )

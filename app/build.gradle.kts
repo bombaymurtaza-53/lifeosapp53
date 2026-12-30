@@ -11,8 +11,8 @@ android {
     applicationId = "com.buraqstudios.lifeos"
     minSdk = 26
     targetSdk = 36
-    versionCode = 8
-    versionName = "2.1.1"
+    versionCode = 9
+    versionName = "2.2.0"
   }
 
   buildTypes {
@@ -83,4 +83,13 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  // Biometric & Passkey Lock
+  implementation(libs.androidx.biometric)
+  implementation(libs.androidx.fragment.ktx)
+
+  // Google Auth (Credential Manager)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services.auth)
+  implementation(libs.googleid)
 }

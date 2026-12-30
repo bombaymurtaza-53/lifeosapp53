@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -24,6 +25,8 @@ import com.buraqstudios.lifeos.model.LifeOsState
 import com.buraqstudios.lifeos.model.TaskItem
 import com.buraqstudios.lifeos.model.TaskPriority
 import com.buraqstudios.lifeos.ui.theme.GlassCard
+import com.buraqstudios.lifeos.ui.theme.HapticStyle
+import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 
 private enum class TaskFilter(val label: String) {
@@ -36,7 +39,7 @@ private enum class TaskFilter(val label: String) {
 @Composable
 fun TasksScreen(
     state: LifeOsState,
-    onAddTask: (String, String, TaskPriority) -> Unit,
+    onAddTask: (String, String, TaskPriority, String, Boolean) -> Unit,
     onToggleTask: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
     onFocusTask: (TaskItem) -> Unit,
@@ -44,12 +47,17 @@ fun TasksScreen(
     onResetTasks: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
+    val haptics = LocalLifeOsHaptics.current
+    val view = LocalView.current
     val categories = listOf("General", "Study", "Personal", "Work", "Health")
 
     var newTaskCategory by remember { mutableStateOf("General") }
     var filterCategory by remember { mutableStateOf("All") }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskPriority by remember { mutableStateOf(TaskPriority.MEDIUM) }
+    var reminderTime by remember { mutableStateOf("") }
+    var voiceReminder by remember { mutableStateOf(true) }
+    var showReminderOpts by remember { mutableStateOf(false) }
     var statusFilter by remember { mutableStateOf(TaskFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -186,57 +194,109 @@ fun TasksScreen(
             }
         }
 
-        // Quick Add Row
+        // Quick Add Row + Optional Reminder
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 16.dp) {
-            Row(
-                modifier = Modifier.padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = newTaskTitle,
-                    onValueChange = { newTaskTitle = it },
-                    placeholder = { Text("What do you want to accomplish?", fontSize = 13.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newTaskTitle,
+                        onValueChange = { newTaskTitle = it },
+                        placeholder = { Text("What do you want to accomplish?", fontSize = 13.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
 
-                Box {
-                    Surface(
-                        onClick = { prioExpanded = true },
-                        shape = RoundedCornerShape(10.dp),
-                        color = tokens.pillFill,
-                        border = BorderStroke(1.dp, tokens.cardBorder)
-                    ) {
-                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(newTaskPriority.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
-                            Icon(Icons.Rounded.ArrowDropDown, null, modifier = Modifier.size(16.dp), tint = tokens.textMuted)
+                    Box {
+                        Surface(
+                            onClick = { prioExpanded = true },
+                            shape = RoundedCornerShape(10.dp),
+                            color = tokens.pillFill,
+                            border = BorderStroke(1.dp, tokens.cardBorder)
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(newTaskPriority.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                                Icon(Icons.Rounded.ArrowDropDown, null, modifier = Modifier.size(16.dp), tint = tokens.textMuted)
+                            }
+                        }
+                        DropdownMenu(expanded = prioExpanded, onDismissRequest = { prioExpanded = false }) {
+                            TaskPriority.entries.forEach { p ->
+                                DropdownMenuItem(text = { Text(p.label) }, onClick = {
+                                    newTaskPriority = p
+                                    prioExpanded = false
+                                })
+                            }
                         }
                     }
-                    DropdownMenu(expanded = prioExpanded, onDismissRequest = { prioExpanded = false }) {
-                        TaskPriority.entries.forEach { p ->
-                            DropdownMenuItem(text = { Text(p.label) }, onClick = {
-                                newTaskPriority = p
-                                prioExpanded = false
-                            })
-                        }
+
+                    FilledIconButton(
+                        onClick = {
+                            haptics?.perform(HapticStyle.MEDIUM, view)
+                            onAddTask(newTaskTitle, newTaskCategory, newTaskPriority, reminderTime, voiceReminder)
+                            newTaskTitle = ""
+                            reminderTime = ""
+                        },
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = tokens.accent),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            "Add Task",
+                            tint = if (tokens.isDark && tokens.accent == Color(0xFFF4F4F5)) Color.Black else Color.White
+                        )
                     }
                 }
 
-                FilledIconButton(
-                    onClick = {
-                        onAddTask(newTaskTitle, newTaskCategory, newTaskPriority)
-                        newTaskTitle = ""
-                    },
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = tokens.accent),
-                    shape = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        "Add Task",
-                        tint = if (tokens.isDark && tokens.accent == Color(0xFFF4F4F5)) Color.Black else Color.White
-                    )
+                    TextButton(
+                        onClick = {
+                            haptics?.perform(HapticStyle.LIGHT, view)
+                            showReminderOpts = !showReminderOpts
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(15.dp), tint = tokens.accent)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (showReminderOpts) "Hide reminder options" else "+ Set app & voice reminder",
+                            fontSize = 11.sp,
+                            color = tokens.accent
+                        )
+                    }
+                }
+
+                if (showReminderOpts) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = reminderTime,
+                            onValueChange = { reminderTime = it },
+                            label = { Text("Time (24h HH:mm)") },
+                            placeholder = { Text("18:30") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = voiceReminder,
+                            onClick = {
+                                haptics?.perform(HapticStyle.SELECTION, view)
+                                voiceReminder = !voiceReminder
+                            },
+                            label = { Text("Voice Alert", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Rounded.RecordVoiceOver, null, modifier = Modifier.size(14.dp)) }
+                        )
+                    }
                 }
             }
         }

@@ -253,24 +253,15 @@ class TransactionNotificationListener : NotificationListenerService() {
                     )
                 )
 
-                postAutoTxNotification(verified.amount, verified.category, desc)
+                LifeOsNotificationManager.showPaymentNotification(
+                    context = applicationContext,
+                    title = "UPI Verified: ₹${"%.0f".format(verified.amount)} (${verified.category})",
+                    body = desc,
+                    speakVoice = state.profile.alwaysVoiceOutput
+                )
                 LifeOsWidgetProvider.refreshAll(applicationContext)
                 sendBroadcast(Intent(ACTION_AUTO_TX_ADDED).setPackage(packageName))
             }
         }
-    }
-
-    private fun postAutoTxNotification(amount: Double, category: String, desc: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel("lifeos_auto_tx", "Verified UPI Transactions", NotificationManager.IMPORTANCE_DEFAULT)
-        )
-        val notif = NotificationCompat.Builder(this, "lifeos_auto_tx")
-            .setSmallIcon(android.R.drawable.ic_menu_info_details)
-            .setContentTitle("UPI Verified: ₹${"%.0f".format(amount)} ($category)")
-            .setContentText(desc)
-            .setAutoCancel(true)
-            .build()
-        nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
     }
 }

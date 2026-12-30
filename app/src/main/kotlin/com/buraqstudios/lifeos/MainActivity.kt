@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,6 +19,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.buraqstudios.lifeos.service.TransactionNotificationListener
 import com.buraqstudios.lifeos.ui.components.*
@@ -29,7 +32,7 @@ import com.buraqstudios.lifeos.ui.theme.LifeOsTheme
 import com.buraqstudios.lifeos.viewmodel.LifeOsViewModel
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -49,6 +52,24 @@ class MainActivity : ComponentActivity() {
             var currentTab by remember { mutableStateOf(BottomTab.HOME) }
             var moreSubScreen by remember { mutableStateOf(MoreSubScreen.MENU) }
             var showSearchDialog by remember { mutableStateOf(false) }
+            var isAppLocked by remember(state.isLoggedIn, state.profile.passkeyEnabled) {
+                mutableStateOf(state.isLoggedIn && state.profile.passkeyEnabled)
+            }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, state.isLoggedIn, state.profile.passkeyEnabled, state.profile.lockOnBackground) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP &&
+                        state.isLoggedIn &&
+                        state.profile.passkeyEnabled &&
+                        state.profile.lockOnBackground
+                    ) {
+                        isAppLocked = true
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             val ttsRef = remember { arrayOfNulls<TextToSpeech>(1) }
             DisposableEffect(Unit) {
@@ -144,7 +165,8 @@ class MainActivity : ComponentActivity() {
             LifeOsTheme(
                 palette = state.profile.palette,
                 isDark = state.profile.isDarkMode,
-                blackHat = state.profile.blackHatMode
+                blackHat = state.profile.blackHatMode,
+                hapticsEnabled = state.profile.hapticsEnabled
             ) {
                 when {
                     showSplash -> SplashScreen(
@@ -155,7 +177,18 @@ class MainActivity : ComponentActivity() {
                     !state.isLoggedIn -> AuthScreen(
                         currentPalette = state.profile.palette,
                         onSelectPalette = vm::setPalette,
-                        onLogin = vm::login
+                        onLoginWithEmail = vm::loginWithEmail,
+                        onCreateAccount = vm::createAccount,
+                        onGoogleAuth = vm::loginWithGoogle,
+                        onRequestOtp = vm::requestPasswordResetOtp,
+                        onVerifyOtpAndReset = vm::verifyOtpAndResetPassword
+                    )
+                    isAppLocked -> PasskeyLockScreen(
+                        userName = state.profile.name,
+                        biometricEnabled = state.profile.biometricEnabled,
+                        hasPinConfigured = state.profile.passkeyPinHash.isNotBlank(),
+                        onVerifyPin = vm::verifyPasskeyPin,
+                        onUnlocked = { isAppLocked = false }
                     )
                     else -> {
                         val pageTitle = if (currentTab == BottomTab.MORE) moreSubScreen.title else currentTab.label
@@ -166,7 +199,7 @@ class MainActivity : ComponentActivity() {
                             topBar = {
                                 LifeOsTopBar(
                                     pageTitle = pageTitle,
-                                    userInitial = state.profile.name.take(1).uppercase().ifEmpty { "M" },
+                                    userInitial = state.profile.name.take(1).uppercase().ifEmpty { "U" },
                                     palette = state.profile.palette,
                                     blackHat = state.profile.blackHatMode,
                                     isDark = state.profile.isDarkMode,
@@ -208,7 +241,11 @@ class MainActivity : ComponentActivity() {
                                                 moreSubScreen = MoreSubScreen.JOURNAL
                                             },
                                             onOpenBudget = { currentTab = BottomTab.BUDGET },
-                                            onOpenAssistant = { currentTab = BottomTab.ASSISTANT }
+                                            onOpenAssistant = { currentTab = BottomTab.ASSISTANT },
+                                            onOpenGoals = {
+                                                currentTab = BottomTab.MORE
+                                                moreSubScreen = MoreSubScreen.PLUGINS
+                                            }
                                         )
 
                                         BottomTab.TASKS -> TasksScreen(
@@ -239,7 +276,11 @@ class MainActivity : ComponentActivity() {
                                             onResetBudget = vm::resetBudget,
                                             onOpenNotificationAccess = openNotificationAccess,
                                             onTestAutoRead = vm::simulateTestBankNotification,
-                                            onSendBorrowReminder = vm::sendBorrowLendReminder
+                                            onSendBorrowReminder = vm::sendBorrowLendReminder,
+                                            onAddSavedCard = vm::addSavedCard,
+                                            onDeleteSavedCard = vm::deleteSavedCard,
+                                            onRecordLifeWalletPayment = vm::recordLifeWalletPayment,
+                                            onUpdateCategoryBudget = vm::updateCategoryBudget
                                         )
 
                                         BottomTab.ASSISTANT -> AssistantScreen(
@@ -262,6 +303,10 @@ class MainActivity : ComponentActivity() {
                                                 state = state,
                                                 onTogglePlugin = vm::togglePlugin,
                                                 onAddCustomDayType = vm::addCustomDayType,
+                                                onRemoveCustomDayType = vm::removeCustomDayType,
+                                                onAddGoal = vm::addGoal,
+                                                onIncrementGoal = vm::incrementGoal,
+                                                onDeleteGoal = vm::deleteGoal,
                                                 onOpenJournal = { moreSubScreen = MoreSubScreen.JOURNAL }
                                             )
                                             MoreSubScreen.TIMETABLE -> TimetableScreen(
@@ -305,7 +350,11 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 },
                                                 onCheckForUpdates = { vm.checkForUpdates(manual = true) },
-                                                onSignOut = vm::signOut
+                                                onSignOut = vm::signOut,
+                                                onSetPasskeyPin = vm::setPasskeyPin,
+                                                onDisablePasskeyLock = vm::disablePasskeyLock,
+                                                onToggleBiometricUnlock = vm::toggleBiometricUnlock,
+                                                onToggleHaptics = vm::toggleHaptics
                                             )
                                         }
                                     }

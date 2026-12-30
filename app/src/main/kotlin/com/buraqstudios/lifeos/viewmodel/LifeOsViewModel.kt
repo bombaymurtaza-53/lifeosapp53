@@ -3,10 +3,14 @@ package com.buraqstudios.lifeos.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.buraqstudios.lifeos.data.AuthResult
+import com.buraqstudios.lifeos.data.LifeOsDatabaseHelper
 import com.buraqstudios.lifeos.data.LifeOsRepository
+import com.buraqstudios.lifeos.data.OtpRequestResult
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.nlp.ParsedVoiceAction
 import com.buraqstudios.lifeos.nlp.VoiceCommandProcessor
+import com.buraqstudios.lifeos.service.LifeOsNotificationManager
 import com.buraqstudios.lifeos.service.ReminderReceiver
 import com.buraqstudios.lifeos.service.UpiNotificationScanner
 import com.buraqstudios.lifeos.service.UpiScanResult
@@ -120,21 +124,135 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         _toastMessage.value = null
     }
 
-    // Auth
-    fun login(email: String, name: String? = null) {
-        val cleanEmail = email.trim().ifEmpty { _state.value.profile.email }
-        val derivedName = name?.trim()?.takeIf { it.isNotEmpty() }
-            ?: _state.value.profile.name.ifEmpty { cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() } }
-        updateAndSave { s ->
-            s.copy(
-                isLoggedIn = true,
-                profile = s.profile.copy(email = cleanEmail, name = derivedName)
-            )
+    // Multi-User Auth (fresh isolated DB per user)
+    fun loginWithEmail(email: String, password: String): String? {
+        val (res, loaded) = repo.loginWithEmail(email, password)
+        return when (res) {
+            is AuthResult.Success -> {
+                if (loaded != null) _state.value = loaded
+                showToast("Welcome back, ${res.user.name}!")
+                null
+            }
+            is AuthResult.Error -> res.message
+        }
+    }
+
+    fun createAccount(name: String, email: String, password: String): String? {
+        val (res, loaded) = repo.registerWithEmail(name, email, password)
+        return when (res) {
+            is AuthResult.Success -> {
+                if (loaded != null) _state.value = loaded
+                showToast("Fresh workspace created for ${res.user.name}!")
+                null
+            }
+            is AuthResult.Error -> res.message
+        }
+    }
+
+    fun loginWithGoogle(email: String, name: String?, googleSub: String?): String? {
+        val (res, loaded) = repo.loginWithGoogle(email, name, googleSub)
+        return when (res) {
+            is AuthResult.Success -> {
+                if (loaded != null) _state.value = loaded
+                val msg = if (res.isNewUser) "Google account connected — fresh workspace ready!" else "Signed in with Google as ${res.user.name}"
+                showToast(msg)
+                null
+            }
+            is AuthResult.Error -> res.message
+        }
+    }
+
+    fun requestPasswordResetOtp(email: String): Pair<String?, String?> {
+        return when (val res = repo.requestResetOtp(email)) {
+            is OtpRequestResult.Sent -> {
+                LifeOsNotificationManager.showSecurityOtpNotification(
+                    context = getApplication(),
+                    email = res.email,
+                    otp = res.otp
+                )
+                // Also dispatch via SMTP if user configured a local server
+                sendSmtpEmail(
+                    endpointPath = "/api/email/reset-code",
+                    subject = "Life OS Password Reset OTP: ${res.otp}",
+                    body = "Hi ${res.userName}, your 6-digit Life OS password reset code is ${res.otp}. It expires in 10 minutes.",
+                    toEmail = res.email
+                )
+                null to res.otp
+            }
+            is OtpRequestResult.Error -> res.message to null
+        }
+    }
+
+    fun verifyOtpAndResetPassword(email: String, otp: String, newPassword: String): String? {
+        val (res, loaded) = repo.verifyOtpAndReset(email, otp, newPassword)
+        return when (res) {
+            is AuthResult.Success -> {
+                if (loaded != null) _state.value = loaded
+                showToast("Password updated! Signed in as ${res.user.name}.")
+                null
+            }
+            is AuthResult.Error -> res.message
         }
     }
 
     fun signOut() {
-        updateAndSave { it.copy(isLoggedIn = false) }
+        repo.signOut()
+        _state.value = LifeOsState(isLoggedIn = false)
+    }
+
+    // Screen Passkey Lock (6-digit PIN + Biometric)
+    fun setPasskeyPin(pin: String, biometricEnabled: Boolean) {
+        if (pin.length != 6 || !pin.all { it.isDigit() }) {
+            showToast("Passkey PIN must be exactly 6 digits.")
+            return
+        }
+        val uid = _state.value.profile.userId.ifBlank { "lifeos" }
+        val hash = LifeOsDatabaseHelper.hashWithSalt(pin, uid)
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    passkeyEnabled = true,
+                    passkeyPinHash = hash,
+                    biometricEnabled = biometricEnabled
+                )
+            )
+        }
+        showToast("Screen Passkey Lock enabled.")
+    }
+
+    fun disablePasskeyLock() {
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    passkeyEnabled = false,
+                    passkeyPinHash = ""
+                )
+            )
+        }
+        showToast("Screen Passkey Lock disabled.")
+    }
+
+    fun toggleBiometricUnlock(enabled: Boolean) {
+        updateAndSave {
+            it.copy(
+                profile = it.profile.copy(
+                    biometricEnabled = enabled,
+                    passkeyEnabled = if (enabled) true else it.profile.passkeyEnabled
+                )
+            )
+        }
+    }
+
+    fun verifyPasskeyPin(pin: String): Boolean {
+        val profile = _state.value.profile
+        if (profile.passkeyPinHash.isBlank()) return false
+        val uid = profile.userId.ifBlank { "lifeos" }
+        return LifeOsDatabaseHelper.hashWithSalt(pin, uid) == profile.passkeyPinHash
+    }
+
+    fun toggleHaptics(enabled: Boolean) {
+        updateAndSave { it.copy(profile = it.profile.copy(hapticsEnabled = enabled)) }
+        showToast(if (enabled) "Strong Haptics enabled." else "Haptics disabled.")
     }
 
     // Theme & Profile
@@ -175,19 +293,68 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Tasks
-    fun addTask(title: String, category: String, priority: TaskPriority) {
+    fun addTask(
+        title: String,
+        category: String,
+        priority: TaskPriority,
+        reminderTimeHHmm: String = "",
+        enableVoiceReminder: Boolean = false
+    ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
+        val taskId = UUID.randomUUID().toString()
+        val todayStr = LocalDate.now().toString()
+        val cleanTime = reminderTimeHHmm.trim()
         val newTask = TaskItem(
-            id = UUID.randomUUID().toString(),
+            id = taskId,
             title = clean,
             category = category,
             priority = priority,
             isDone = false,
-            inTimetable = false,
-            createdAt = LocalDate.now().toString()
+            inTimetable = cleanTime.isNotBlank(),
+            createdAt = todayStr,
+            scheduledTime = if (cleanTime.isNotBlank()) "$todayStr $cleanTime" else "",
+            remindVoiceText = if (enableVoiceReminder) "Reminder: $clean" else ""
         )
-        updateAndSave { it.copy(tasks = listOf(newTask) + it.tasks) }
+        updateAndSave { cur ->
+            val newBlocks = if (cleanTime.isNotBlank()) {
+                (cur.timeBlocks + TimeBlockItem(
+                    id = UUID.randomUUID().toString(),
+                    date = todayStr,
+                    time = cleanTime,
+                    title = clean,
+                    category = category
+                )).sortedBy { it.time }
+            } else cur.timeBlocks
+            cur.copy(tasks = listOf(newTask) + cur.tasks, timeBlocks = newBlocks)
+        }
+
+        if (cleanTime.isNotBlank()) {
+            try {
+                val parsedTime = java.time.LocalTime.parse(cleanTime)
+                var targetDt = java.time.LocalDateTime.of(LocalDate.now(), parsedTime)
+                if (targetDt.isBefore(java.time.LocalDateTime.now())) {
+                    targetDt = targetDt.plusDays(1)
+                }
+                val millis = targetDt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val s = _state.value
+                ReminderReceiver.scheduleReminder(
+                    context = getApplication(),
+                    requestCode = taskId.hashCode(),
+                    triggerAtMillis = millis,
+                    title = clean,
+                    voiceText = if (enableVoiceReminder || s.profile.alwaysVoiceOutput) "Task reminder: $clean" else "",
+                    email = s.profile.email,
+                    smtpUrl = s.profile.smtpServerUrl,
+                    remindEmail = false,
+                    remindWhatsapp = false,
+                    waNumber = s.profile.whatsappNumber
+                )
+                showToast("Task added with reminder at $cleanTime.")
+                return
+            } catch (_: Exception) {
+            }
+        }
         showToast("Task added.")
     }
 
@@ -410,13 +577,19 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         showToast("Qur'an practice recorded.")
     }
 
-    fun togglePlugin(attendance: Boolean? = null, namaz: Boolean? = null, hifz: Boolean? = null) {
+    fun togglePlugin(
+        attendance: Boolean? = null,
+        namaz: Boolean? = null,
+        hifz: Boolean? = null,
+        goals: Boolean? = null
+    ) {
         updateAndSave {
             it.copy(
                 plugins = it.plugins.copy(
                     attendanceEnabled = attendance ?: it.plugins.attendanceEnabled,
                     namazEnabled = namaz ?: it.plugins.namazEnabled,
-                    hifzEnabled = hifz ?: it.plugins.hifzEnabled
+                    hifzEnabled = hifz ?: it.plugins.hifzEnabled,
+                    goalsEnabled = goals ?: it.plugins.goalsEnabled
                 )
             )
         }
@@ -430,6 +603,161 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(plugins = it.plugins.copy(customDayTypes = list))
         }
         showToast("Added \"$clean\" option.")
+    }
+
+    fun removeCustomDayType(name: String) {
+        updateAndSave {
+            val list = it.plugins.customDayTypes.filterNot { d -> d == name }
+            it.copy(plugins = it.plugins.copy(customDayTypes = list))
+        }
+        showToast("Removed \"$name\".")
+    }
+
+    // Goals (Daily / Weekly / Monthly / Yearly)
+    fun addGoal(
+        title: String,
+        cadence: GoalCadence,
+        targetValue: Float,
+        unit: String,
+        category: String
+    ) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val safeTarget = targetValue.coerceAtLeast(1f)
+        val today = LocalDate.now().toString()
+        val goal = GoalItem(
+            id = UUID.randomUUID().toString(),
+            title = clean,
+            cadence = cadence,
+            targetValue = safeTarget,
+            currentValue = 0f,
+            unit = unit.trim().ifEmpty { "times" },
+            category = category.trim().ifEmpty { "General" },
+            isCompleted = false,
+            createdAt = today,
+            lastUpdated = today
+        )
+        updateAndSave { it.copy(goals = listOf(goal) + it.goals) }
+        showToast("${cadence.label} goal \"$clean\" added.")
+    }
+
+    fun incrementGoal(goalId: String, delta: Float = 1f) {
+        var justCompletedTitle: String? = null
+        updateAndSave { s ->
+            val today = LocalDate.now().toString()
+            val updated = s.goals.map { g ->
+                if (g.id == goalId) {
+                    val nextVal = (g.currentValue + delta).coerceIn(0f, g.targetValue)
+                    val doneNow = nextVal >= g.targetValue
+                    if (doneNow && !g.isCompleted) {
+                        justCompletedTitle = g.title
+                    }
+                    g.copy(currentValue = nextVal, isCompleted = doneNow, lastUpdated = today)
+                } else g
+            }
+            s.copy(
+                goals = updated,
+                profile = if (justCompletedTitle != null) s.profile.copy(xp = s.profile.xp + 50) else s.profile
+            )
+        }
+        justCompletedTitle?.let { title ->
+            val s = _state.value
+            LifeOsNotificationManager.showReminderNotification(
+                context = getApplication(),
+                title = "Goal Completed! +50 XP",
+                body = "You achieved your goal: $title",
+                speakVoice = s.profile.alwaysVoiceOutput
+            )
+            showToast("Goal \"$title\" completed! +50 XP!")
+        }
+    }
+
+    fun deleteGoal(goalId: String) {
+        updateAndSave { s -> s.copy(goals = s.goals.filterNot { it.id == goalId }) }
+    }
+
+    // Life Wallet: Saved Cards & Instant Payment Recording
+    fun addSavedCard(cardName: String, last4: String, network: String, cardType: String) {
+        val cleanName = cardName.trim()
+        val cleanLast4 = last4.filter { it.isDigit() }.takeLast(4)
+        if (cleanName.isBlank() || cleanLast4.length != 4) {
+            showToast("Enter card name and last 4 digits.")
+            return
+        }
+        val card = SavedCardItem(
+            id = UUID.randomUUID().toString(),
+            cardName = cleanName,
+            last4 = cleanLast4,
+            network = network,
+            cardType = cardType
+        )
+        updateAndSave { it.copy(savedCards = listOf(card) + it.savedCards) }
+        showToast("Card •••• $cleanLast4 saved to Life Wallet.")
+    }
+
+    fun deleteSavedCard(cardId: String) {
+        updateAndSave { s -> s.copy(savedCards = s.savedCards.filterNot { it.id == cardId }) }
+    }
+
+    fun recordLifeWalletPayment(
+        amount: Double,
+        recipientName: String,
+        paymentInstrument: String,
+        category: String,
+        walletId: String,
+        eventTag: String,
+        txnRef: String = ""
+    ) {
+        if (amount <= 0.0) return
+        val desc = buildString {
+            append(recipientName.trim().ifBlank { "Life Wallet Payment" })
+            append(" · $paymentInstrument")
+            if (txnRef.isNotBlank()) append(" · $txnRef")
+        }
+        val targetWalletId = walletId.ifBlank { _state.value.wallets.firstOrNull()?.id.orEmpty() }
+        val cleanTag = eventTag.trim().let {
+            when {
+                it.isEmpty() -> "#lifewallet"
+                !it.startsWith("#") -> "#$it"
+                else -> it
+            }
+        }
+        val tx = TransactionItem(
+            id = UUID.randomUUID().toString(),
+            amount = amount,
+            type = TransactionType.EXPENSE,
+            date = LocalDate.now().toString(),
+            category = category.ifBlank { "Other" },
+            description = desc,
+            walletId = targetWalletId,
+            eventTag = cleanTag
+        )
+        updateAndSave { s ->
+            val updatedWallets = s.wallets.map { w ->
+                if (w.id == targetWalletId) w.copy(balance = w.balance - amount) else w
+            }
+            s.copy(
+                transactions = listOf(tx) + s.transactions,
+                wallets = updatedWallets,
+                profile = s.profile.copy(xp = s.profile.xp + 10)
+            )
+        }
+        val s = _state.value
+        LifeOsNotificationManager.showPaymentNotification(
+            context = getApplication(),
+            title = "Paid ₹${"%.0f".format(amount)} via $paymentInstrument",
+            body = "To ${recipientName.ifBlank { "Merchant" }} ($category) · Auto-logged in Life OS (+10 XP)",
+            speakVoice = s.profile.alwaysVoiceOutput
+        )
+        showToast("₹${"%.0f".format(amount)} paid & recorded in Life Wallet (+10 XP)!")
+    }
+
+    fun updateCategoryBudget(category: String, limit: Double) {
+        if (limit <= 0.0) return
+        updateAndSave { s ->
+            s.copy(categoryBudgets = s.categoryBudgets + (category to limit))
+        }
+        showToast("Updated $category budget to ₹${"%.0f".format(limit)}.")
     }
 
     // Health

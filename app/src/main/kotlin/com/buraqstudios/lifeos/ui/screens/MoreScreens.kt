@@ -3,6 +3,7 @@ package com.buraqstudios.lifeos.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -11,7 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,27 +21,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.ui.theme.GlassCard
+import com.buraqstudios.lifeos.ui.theme.GradientProgressBar
+import com.buraqstudios.lifeos.ui.theme.HapticStyle
+import com.buraqstudios.lifeos.ui.theme.LiquidGradientButton
+import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 import com.buraqstudios.lifeos.viewmodel.FocusMode
 import java.time.LocalDate
 import java.time.YearMonth
 
 enum class MoreSubScreen(val title: String, val subtitle: String, val icon: ImageVector) {
-    MENU("More", "All Life OS modules", Icons.Rounded.MoreHoriz),
-    JOURNAL("Journal", "Your diary, photos and daily trackers", Icons.Outlined.MenuBook),
-    PLUGINS("Plugins", "Customize attendance, Namaz, Hifz and templates", Icons.Outlined.Extension),
-    TIMETABLE("Timetable", "Plan time blocks and reminders", Icons.Outlined.CalendarMonth),
-    HEALTH("Health", "Sleep, workouts and meals", Icons.Outlined.FavoriteBorder),
-    REPORTS("Reports", "Review progress and export", Icons.Outlined.Assessment),
-    FOCUS("Focus Studio", "Timer and focus sessions", Icons.Outlined.Headphones),
-    PROFILE("Profile", "Account, theme and notifications", Icons.Outlined.Settings)
+    MENU("More", "All Life OS modules", Icons.Rounded.GridView),
+    JOURNAL("Journal", "Your diary, photos and daily trackers", Icons.AutoMirrored.Rounded.MenuBook),
+    PLUGINS("Plugins & Goals", "Daily, weekly, monthly & yearly goals + trackers", Icons.Rounded.Extension),
+    TIMETABLE("Timetable", "Plan time blocks and reminders", Icons.Rounded.CalendarMonth),
+    HEALTH("Health", "Sleep, workouts and meals", Icons.Rounded.Favorite),
+    REPORTS("Reports", "Review progress and export", Icons.Rounded.Assessment),
+    FOCUS("Focus Studio", "Timer and focus sessions", Icons.Rounded.Headphones),
+    PROFILE("Profile", "Security, haptics, theme & notifications", Icons.Rounded.Settings)
 }
 
 @Composable
@@ -128,7 +135,7 @@ fun JournalScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Journal", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
             TextButton(onClick = onOpenPlugins) {
-                Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Customize", fontSize = 12.sp)
             }
@@ -182,6 +189,18 @@ fun JournalScreen(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${selectedDate.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }} ${selectedDate.dayOfMonth} ${selectedDate.month.name.lowercase().replaceFirstChar { it.uppercase() }}", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.plugins.customDayTypes.forEach { dt ->
+                        FilterChip(
+                            selected = dayType == dt,
+                            onClick = { dayType = dt },
+                            label = { Text(dt, fontSize = 11.sp) }
+                        )
+                    }
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Daily reflection / notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 Button(
@@ -277,12 +296,24 @@ fun JournalScreen(
 @Composable
 fun PluginsScreen(
     state: LifeOsState,
-    onTogglePlugin: (Boolean?, Boolean?, Boolean?) -> Unit,
+    onTogglePlugin: (Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onAddCustomDayType: (String) -> Unit,
+    onRemoveCustomDayType: (String) -> Unit = {},
+    onAddGoal: (String, GoalCadence, Float, String, String) -> Unit = { _, _, _, _, _ -> },
+    onIncrementGoal: (String, Float) -> Unit = { _, _ -> },
+    onDeleteGoal: (String) -> Unit = {},
     onOpenJournal: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
+    val haptics = LocalLifeOsHaptics.current
+    val view = LocalView.current
+
     var customName by remember { mutableStateOf("") }
+    var goalTitle by remember { mutableStateOf("") }
+    var goalTarget by remember { mutableStateOf("1") }
+    var goalUnit by remember { mutableStateOf("times") }
+    var goalCadence by remember { mutableStateOf(GoalCadence.DAILY) }
+    var goalFilter by remember { mutableStateOf<GoalCadence?>(null) }
 
     Column(
         modifier = Modifier
@@ -292,37 +323,210 @@ fun PluginsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Plugins & templates", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+            Text("Plugins & Goals", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
             TextButton(onClick = onOpenJournal) { Text("Open journal", fontSize = 12.sp) }
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Your daily toolkit", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                Text("Turn on the trackers you use. Their records appear inside the journal for the selected day.", fontSize = 12.sp, color = tokens.textMuted)
+                Text("Turn on trackers and Goal Setting. Their records appear across your Journal and Home dashboard.", fontSize = 12.sp, color = tokens.textMuted)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.plugins.attendanceEnabled, onCheckedChange = { onTogglePlugin(it, null, null) })
+                    Checkbox(checked = state.plugins.goalsEnabled, onCheckedChange = {
+                        haptics?.perform(HapticStyle.SELECTION, view)
+                        onTogglePlugin(null, null, null, it)
+                    })
+                    Text("Goal Setting (Daily / Weekly / Monthly / Yearly)", color = tokens.textPrimary)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = state.plugins.attendanceEnabled, onCheckedChange = {
+                        haptics?.perform(HapticStyle.SELECTION, view)
+                        onTogglePlugin(it, null, null, null)
+                    })
                     Text("Attendance", color = tokens.textPrimary)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.plugins.namazEnabled, onCheckedChange = { onTogglePlugin(null, it, null) })
+                    Checkbox(checked = state.plugins.namazEnabled, onCheckedChange = {
+                        haptics?.perform(HapticStyle.SELECTION, view)
+                        onTogglePlugin(null, it, null, null)
+                    })
                     Text("Namaz", color = tokens.textPrimary)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = state.plugins.hifzEnabled, onCheckedChange = { onTogglePlugin(null, null, it) })
+                    Checkbox(checked = state.plugins.hifzEnabled, onCheckedChange = {
+                        haptics?.perform(HapticStyle.SELECTION, view)
+                        onTogglePlugin(null, null, it, null)
+                    })
                     Text("Qur'an Hifz & Murajah", color = tokens.textPrimary)
+                }
+            }
+        }
+
+        if (state.plugins.goalsEnabled) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Flag, null, tint = tokens.accent, modifier = Modifier.size(20.dp))
+                        Text("Goal Setting", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GoalCadence.entries.forEach { cad ->
+                            FilterChip(
+                                selected = goalCadence == cad,
+                                onClick = {
+                                    haptics?.perform(HapticStyle.SELECTION, view)
+                                    goalCadence = cad
+                                },
+                                label = { Text(cad.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = goalTitle,
+                        onValueChange = { goalTitle = it },
+                        label = { Text("Goal title (e.g. Read 20 pages, Save ₹5000)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = goalTarget,
+                            onValueChange = { goalTarget = it },
+                            label = { Text("Target") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = goalUnit,
+                            onValueChange = { goalUnit = it },
+                            label = { Text("Unit (pages, hrs, ₹)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1.4f)
+                        )
+                    }
+                    LiquidGradientButton(
+                        text = "Add ${goalCadence.label} Goal",
+                        icon = Icons.Rounded.AddTask,
+                        onClick = {
+                            onAddGoal(
+                                goalTitle,
+                                goalCadence,
+                                goalTarget.toFloatOrNull() ?: 1f,
+                                goalUnit,
+                                "Personal"
+                            )
+                            goalTitle = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // Active Goals List
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Your Goals (${state.goals.size})", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = goalFilter == null,
+                            onClick = { goalFilter = null },
+                            label = { Text("All", fontSize = 11.sp) }
+                        )
+                        GoalCadence.entries.forEach { cad ->
+                            FilterChip(
+                                selected = goalFilter == cad,
+                                onClick = { goalFilter = cad },
+                                label = { Text(cad.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    val shownGoals = state.goals.filter { goalFilter == null || it.cadence == goalFilter }
+                    if (shownGoals.isEmpty()) {
+                        Text("No goals yet for this cadence. Create one above!", fontSize = 12.sp, color = tokens.textMuted)
+                    } else {
+                        shownGoals.forEach { g ->
+                            val ratio = (g.currentValue / g.targetValue.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = tokens.pillFill.copy(alpha = 0.7f),
+                                border = BorderStroke(0.5.dp, tokens.cardBorder)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(g.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
+                                            Text(
+                                                "${g.cadence.label} · ${"%.0f".format(g.currentValue)} / ${"%.0f".format(g.targetValue)} ${g.unit}",
+                                                fontSize = 11.sp,
+                                                color = if (g.isCompleted) tokens.success else tokens.textMuted
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (!g.isCompleted) {
+                                                FilledTonalButton(
+                                                    onClick = {
+                                                        haptics?.perform(HapticStyle.SUCCESS, view)
+                                                        onIncrementGoal(g.id, 1f)
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.height(30.dp)
+                                                ) {
+                                                    Text("+1", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            } else {
+                                                Icon(Icons.Rounded.CheckCircle, null, tint = tokens.success, modifier = Modifier.size(20.dp))
+                                            }
+                                            IconButton(onClick = { onDeleteGoal(g.id) }, modifier = Modifier.size(28.dp)) {
+                                                Icon(Icons.Rounded.DeleteOutline, "Delete goal", tint = tokens.textMuted, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                    GradientProgressBar(progress = ratio, height = 6.dp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Make it your own", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text("Custom Day Types", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.plugins.customDayTypes.forEach { dt ->
+                        InputChip(
+                            selected = false,
+                            onClick = { onRemoveCustomDayType(dt) },
+                            label = { Text(dt, fontSize = 11.sp) },
+                            trailingIcon = { Icon(Icons.Rounded.Close, null, modifier = Modifier.size(14.dp)) }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = customName,
                     onValueChange = { customName = it },
                     label = { Text("New Type of Day option") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
@@ -425,7 +629,7 @@ fun TimetableScreen(
                             }
                         }
                         IconButton(onClick = { onDeleteBlock(block.id) }) {
-                            Icon(Icons.Outlined.DeleteOutline, null, tint = tokens.textMuted)
+                            Icon(Icons.Rounded.DeleteOutline, null, tint = tokens.textMuted)
                         }
                     }
                 }
@@ -575,7 +779,7 @@ fun FocusStudioScreen(
             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(12.dp), color = tokens.accent, modifier = Modifier.size(42.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Headphones, null, tint = Color.White)
+                        Icon(Icons.Rounded.Headphones, null, tint = Color.White)
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -660,9 +864,16 @@ fun ProfileSettingsScreen(
     onOpenNotificationAccess: () -> Unit,
     onSendTestEmail: () -> Unit,
     onCheckForUpdates: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onSetPasskeyPin: (String, Boolean) -> Unit = { _, _ -> },
+    onDisablePasskeyLock: () -> Unit = {},
+    onToggleBiometricUnlock: (Boolean) -> Unit = {},
+    onToggleHaptics: (Boolean) -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
+    val haptics = LocalLifeOsHaptics.current
+    val view = LocalView.current
+
     var upiId by remember(state.profile.upiId) { mutableStateOf(state.profile.upiId) }
     var payeeName by remember(state.profile.payeeName) { mutableStateOf(state.profile.payeeName) }
     var includeUpi by remember(state.profile.includeUpiInEmails) { mutableStateOf(state.profile.includeUpiInEmails) }
@@ -670,6 +881,7 @@ fun ProfileSettingsScreen(
     var waNumber by remember(state.profile.whatsappNumber) { mutableStateOf(state.profile.whatsappNumber) }
     var waEnabled by remember(state.profile.whatsappReminders) { mutableStateOf(state.profile.whatsappReminders) }
     var showGuide by remember { mutableStateOf(false) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -690,7 +902,7 @@ fun ProfileSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = CircleShape, color = tokens.accent, modifier = Modifier.size(44.dp)) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(state.profile.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text(state.profile.name.take(1).uppercase().ifEmpty { "U" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
@@ -700,8 +912,87 @@ fun ProfileSettingsScreen(
                     }
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = tokens.pillFill) {
-                    Text("Account Active", fontSize = 10.sp, color = tokens.accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Text(
+                        if (state.profile.authProvider == "google") "Google Auth" else "Account Active",
+                        fontSize = 10.sp,
+                        color = tokens.accent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
+            }
+        }
+
+        // Screen Passkey Lock (6-Digit PIN + Fingerprint / Face Unlock)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Fingerprint, null, tint = tokens.accent, modifier = Modifier.size(18.dp))
+                            Text("Screen Passkey Lock", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                        }
+                        Text("6-digit PIN, Fingerprint, and Face Unlock protection.", fontSize = 12.sp, color = tokens.textMuted)
+                    }
+                    Switch(
+                        checked = state.profile.passkeyEnabled,
+                        onCheckedChange = { enabled ->
+                            haptics?.perform(HapticStyle.MEDIUM, view)
+                            if (enabled) {
+                                showPinSetupDialog = true
+                            } else {
+                                onDisablePasskeyLock()
+                            }
+                        }
+                    )
+                }
+
+                if (state.profile.passkeyEnabled) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = state.profile.biometricEnabled,
+                            onCheckedChange = {
+                                haptics?.perform(HapticStyle.SELECTION, view)
+                                onToggleBiometricUnlock(it)
+                            }
+                        )
+                        Text("Allow Fingerprint & Face Unlock", fontSize = 13.sp, color = tokens.textPrimary)
+                    }
+                    OutlinedButton(
+                        onClick = { showPinSetupDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (state.profile.passkeyPinHash.isNotBlank()) "Change 6-Digit Passkey PIN" else "Set 6-Digit Passkey PIN",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // Strong Haptics
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Strong Taptic Haptics", fontWeight = FontWeight.Bold, color = tokens.textPrimary)
+                    Text("Crisp tactile feedback on taps, keypad, payments & completions.", fontSize = 12.sp, color = tokens.textMuted)
+                }
+                Switch(
+                    checked = state.profile.hapticsEnabled,
+                    onCheckedChange = {
+                        haptics?.perform(HapticStyle.HEAVY, view)
+                        onToggleHaptics(it)
+                    }
+                )
             }
         }
 
@@ -890,6 +1181,48 @@ fun ProfileSettingsScreen(
         ) {
             Text("Sign out of Life OS", color = tokens.danger)
         }
+    }
+
+    if (showPinSetupDialog) {
+        var pinInput by remember { mutableStateOf("") }
+        var bioChecked by remember { mutableStateOf(state.profile.biometricEnabled) }
+        AlertDialog(
+            onDismissRequest = { showPinSetupDialog = false },
+            icon = { Icon(Icons.Rounded.Lock, null, tint = tokens.accent, modifier = Modifier.size(28.dp)) },
+            title = { Text("Set 6-Digit Passkey PIN", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Enter a 6-digit PIN to lock Life OS. You can also unlock with Fingerprint or Face Unlock.", fontSize = 12.sp, color = tokens.textMuted)
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { if (it.length <= 6 && it.all { ch -> ch.isDigit() }) pinInput = it },
+                        label = { Text("6-Digit PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = bioChecked, onCheckedChange = { bioChecked = it })
+                        Text("Enable Fingerprint & Face Unlock", fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pinInput.length == 6,
+                    onClick = {
+                        haptics?.perform(HapticStyle.SUCCESS, view)
+                        onSetPasskeyPin(pinInput, bioChecked)
+                        showPinSetupDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent)
+                ) { Text("Save Passkey") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinSetupDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showGuide) {

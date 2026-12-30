@@ -175,7 +175,7 @@ class ReminderReceiver : BroadcastReceiver() {
             delay(200)
             waited += 200
         }
-        tts?.shutdown()
+        tts.shutdown()
     }
 
     private fun postJson(endpoint: String, payload: JSONObject) {

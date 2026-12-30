@@ -1,15 +1,21 @@
 package com.buraqstudios.lifeos.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.rounded.SendToMobile
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,23 +23,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.ui.theme.GlassCard
+import com.buraqstudios.lifeos.ui.theme.GradientProgressBar
+import com.buraqstudios.lifeos.ui.theme.HapticStyle
+import com.buraqstudios.lifeos.ui.theme.LiquidGradientButton
+import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 import java.time.LocalDate
 
 private enum class BudgetTab(val label: String) {
     OVERVIEW("Overview"),
+    LIFE_WALLET("Life Wallet"),
     TRANSACTIONS("Transactions"),
     WALLETS("Wallets"),
     BORROW_LEND("Borrow & Lend"),
     BILL_SPLITS("Bill Splits"),
     CATEGORY_BUDGETS("Category Budgets")
 }
+
+private data class PendingUpiCheckout(
+    val amount: Double,
+    val recipientName: String,
+    val recipientUpi: String,
+    val upiAppLabel: String,
+    val category: String,
+    val walletId: String,
+    val eventTag: String
+)
 
 @Composable
 fun BudgetScreen(
@@ -50,15 +73,55 @@ fun BudgetScreen(
     onResetBudget: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onTestAutoRead: () -> Unit,
-    onSendBorrowReminder: (BorrowLendItem) -> Unit
+    onSendBorrowReminder: (BorrowLendItem) -> Unit,
+    onAddSavedCard: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDeleteSavedCard: (String) -> Unit = {},
+    onRecordLifeWalletPayment: (Double, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateCategoryBudget: (String, Double) -> Unit = { _, _ -> }
 ) {
     val tokens = LocalLifeOsTokens.current
+    val haptics = LocalLifeOsHaptics.current
+    val view = LocalView.current
+    val context = LocalContext.current
+
     var activeTab by remember { mutableStateOf(BudgetTab.OVERVIEW) }
     var showMoreToolsDialog by remember { mutableStateOf(false) }
     var showAddTxDialog by remember { mutableStateOf(false) }
     var editingTx by remember { mutableStateOf<TransactionItem?>(null) }
     var showAddWalletDialog by remember { mutableStateOf(false) }
     var showAddBorrowDialog by remember { mutableStateOf(false) }
+    var editingBudgetCat by remember { mutableStateOf<Pair<String, Double>?>(null) }
+
+    var pendingUpiCheckout by remember { mutableStateOf<PendingUpiCheckout?>(null) }
+    var showConfirmUpiDialog by remember { mutableStateOf<PendingUpiCheckout?>(null) }
+
+    val upiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pending = pendingUpiCheckout ?: return@rememberLauncherForActivityResult
+        pendingUpiCheckout = null
+        val resp = result.data?.getStringExtra("response").orEmpty()
+        val lower = resp.lowercase()
+        val txnRef = Regex("""(?:txnid|txnref)=([^&]+)""", RegexOption.IGNORE_CASE)
+            .find(resp)?.groupValues?.get(1).orEmpty()
+
+        if (lower.contains("status=success")) {
+            haptics?.perform(HapticStyle.SUCCESS, view)
+            onRecordLifeWalletPayment(
+                pending.amount,
+                pending.recipientName.ifBlank { pending.recipientUpi },
+                pending.upiAppLabel,
+                pending.category,
+                pending.walletId,
+                pending.eventTag,
+                txnRef
+            )
+        } else if (!lower.contains("status=failure")) {
+            // Many UPI apps return RESULT_CANCELED or empty extras even after user completes/cancels;
+            // offer 1-tap instant confirmation so the record is never lost.
+            showConfirmUpiDialog = pending
+        }
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("All types") }
@@ -79,26 +142,34 @@ fun BudgetScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.AutoAwesome, null, tint = tokens.accent, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.AutoAwesome, null, tint = tokens.accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Ask Assistant", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = tokens.textPrimary)
             }
         }
 
-        // Top sub-tab bar: Overview | Transactions | More
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Top sub-tab bar: Overview | Life Wallet | Transactions | More
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf(
                 Triple("Overview", BudgetTab.OVERVIEW, activeTab == BudgetTab.OVERVIEW),
+                Triple("Life Wallet", BudgetTab.LIFE_WALLET, activeTab == BudgetTab.LIFE_WALLET),
                 Triple("Transactions", BudgetTab.TRANSACTIONS, activeTab == BudgetTab.TRANSACTIONS)
             ).forEach { (label, tab, selected) ->
                 Surface(
-                    onClick = { activeTab = tab },
-                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptics?.perform(HapticStyle.SELECTION, view)
+                        activeTab = tab
+                    },
                     shape = RoundedCornerShape(12.dp),
                     color = if (selected) tokens.pillFill else tokens.cardFill,
                     border = BorderStroke(1.dp, if (selected) tokens.accent else tokens.cardBorder)
                 ) {
-                    Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                         Text(
                             label,
                             fontSize = 13.sp,
@@ -110,28 +181,41 @@ fun BudgetScreen(
             }
 
             Surface(
-                onClick = { showMoreToolsDialog = true },
-                modifier = Modifier.weight(1f),
+                onClick = {
+                    haptics?.perform(HapticStyle.LIGHT, view)
+                    showMoreToolsDialog = true
+                },
                 shape = RoundedCornerShape(12.dp),
-                color = if (activeTab !in listOf(BudgetTab.OVERVIEW, BudgetTab.TRANSACTIONS)) tokens.pillFill else tokens.cardFill,
+                color = if (activeTab !in listOf(BudgetTab.OVERVIEW, BudgetTab.LIFE_WALLET, BudgetTab.TRANSACTIONS)) tokens.pillFill else tokens.cardFill,
                 border = BorderStroke(1.dp, tokens.cardBorder)
             ) {
-                Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text("More", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tokens.textPrimary)
                 }
             }
         }
 
-        // Action row: + Add transaction
-        Button(
-            onClick = { showAddTxDialog = true },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
-            modifier = Modifier.fillMaxWidth().height(44.dp)
-        ) {
-            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Add transaction", fontWeight = FontWeight.SemiBold)
+        // Action row: Pay with Life Wallet + Add transaction
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiquidGradientButton(
+                text = "Life Wallet Pay",
+                icon = Icons.Rounded.QrCodeScanner,
+                onClick = { activeTab = BudgetTab.LIFE_WALLET },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = {
+                    haptics?.perform(HapticStyle.LIGHT, view)
+                    showAddTxDialog = true
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, tokens.cardBorder),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Add Entry", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
         }
 
         when (activeTab) {
@@ -263,12 +347,322 @@ fun BudgetScreen(
                 }
             }
 
+            BudgetTab.LIFE_WALLET -> {
+                var payMethod by remember { mutableStateOf("UPI App") } // "UPI App" or "Card"
+                var recipientUpi by remember { mutableStateOf("") }
+                var recipientName by remember { mutableStateOf("") }
+                var amountStr by remember { mutableStateOf("") }
+                var payCategory by remember { mutableStateOf("Food") }
+                var payTag by remember { mutableStateOf("#lifewallet") }
+                var selectedUpiApp by remember { mutableStateOf("Any UPI App" to "") }
+                var selectedWalletId by remember { mutableStateOf(state.wallets.firstOrNull()?.id.orEmpty()) }
+                var selectedCardId by remember { mutableStateOf(state.savedCards.firstOrNull()?.id.orEmpty()) }
+                var showAddCardDialog by remember { mutableStateOf(false) }
+
+                val upiApps = listOf(
+                    "Any UPI App" to "",
+                    "Google Pay" to "com.google.android.apps.nbu.paisa.user",
+                    "PhonePe" to "com.phonepe.app",
+                    "Paytm" to "net.one97.paytm",
+                    "BHIM" to "in.org.npci.upiapp"
+                )
+                val categories = listOf("Food", "Transport", "Shopping", "Bills", "Other")
+
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.accentGradient),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.AccountBalanceWallet, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            Column {
+                                Text("Life Wallet", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                                Text("Pay via GPay, PhonePe, Paytm or Card — auto-recorded in Life OS", fontSize = 11.sp, color = tokens.textMuted)
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("UPI App", "Debit / Credit Card").forEach { m ->
+                                val key = if (m == "UPI App") "UPI App" else "Card"
+                                FilterChip(
+                                    selected = payMethod == key,
+                                    onClick = {
+                                        haptics?.perform(HapticStyle.SELECTION, view)
+                                        payMethod = key
+                                    },
+                                    label = { Text(m, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = amountStr,
+                            onValueChange = { amountStr = it },
+                            label = { Text("Amount (₹)") },
+                            placeholder = { Text("250") },
+                            leadingIcon = { Icon(Icons.Rounded.CurrencyRupee, null) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (payMethod == "UPI App") {
+                            OutlinedTextField(
+                                value = recipientUpi,
+                                onValueChange = { recipientUpi = it },
+                                label = { Text("Recipient UPI ID") },
+                                placeholder = { Text("merchant@okaxis") },
+                                leadingIcon = { Icon(Icons.Rounded.AlternateEmail, null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = recipientName,
+                                onValueChange = { recipientName = it },
+                                label = { Text("Recipient / Merchant Name") },
+                                placeholder = { Text("Swiggy, Cafe, Friend") },
+                                leadingIcon = { Icon(Icons.Rounded.Storefront, null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Text("Choose UPI App", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                upiApps.forEach { pair ->
+                                    FilterChip(
+                                        selected = selectedUpiApp.first == pair.first,
+                                        onClick = {
+                                            haptics?.perform(HapticStyle.SELECTION, view)
+                                            selectedUpiApp = pair
+                                        },
+                                        label = { Text(pair.first, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = recipientName,
+                                onValueChange = { recipientName = it },
+                                label = { Text("Merchant / Payee Name") },
+                                placeholder = { Text("Amazon, Fuel Station") },
+                                leadingIcon = { Icon(Icons.Rounded.CreditCard, null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Saved Cards", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                                TextButton(onClick = { showAddCardDialog = true }) {
+                                    Text("+ Add Card", fontSize = 12.sp, color = tokens.accent)
+                                }
+                            }
+                            if (state.savedCards.isEmpty()) {
+                                Text(
+                                    "No saved cards yet. Tap + Add Card to link your Debit/Credit card.",
+                                    fontSize = 12.sp,
+                                    color = tokens.textMuted
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    state.savedCards.forEach { card ->
+                                        FilterChip(
+                                            selected = selectedCardId == card.id,
+                                            onClick = {
+                                                haptics?.perform(HapticStyle.SELECTION, view)
+                                                selectedCardId = card.id
+                                            },
+                                            label = { Text("${card.cardName} ••${card.last4}", fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text("Category", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categories.forEach { cat ->
+                                FilterChip(
+                                    selected = payCategory == cat,
+                                    onClick = {
+                                        haptics?.perform(HapticStyle.SELECTION, view)
+                                        payCategory = cat
+                                    },
+                                    label = { Text(cat, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+
+                        if (state.wallets.isNotEmpty()) {
+                            Text("Deduct from Wallet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                state.wallets.forEach { w ->
+                                    FilterChip(
+                                        selected = selectedWalletId == w.id,
+                                        onClick = { selectedWalletId = w.id },
+                                        label = { Text("${w.name} (₹${"%.0f".format(w.balance)})", fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = payTag,
+                            onValueChange = { payTag = it },
+                            label = { Text("Event Tag") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        LiquidGradientButton(
+                            text = if (payMethod == "UPI App") "Pay via ${selectedUpiApp.first} & Auto-Record" else "Pay & Log Card Expense",
+                            icon = if (payMethod == "UPI App") Icons.AutoMirrored.Rounded.SendToMobile else Icons.Rounded.CreditScore,
+                            hapticStyle = HapticStyle.HEAVY,
+                            onClick = {
+                                val amt = amountStr.toDoubleOrNull() ?: 0.0
+                                if (amt <= 0.0) {
+                                    haptics?.perform(HapticStyle.ERROR, view)
+                                    return@LiquidGradientButton
+                                }
+                                if (payMethod == "UPI App") {
+                                    val cleanUpi = recipientUpi.trim()
+                                    if (cleanUpi.isBlank() || !cleanUpi.contains("@")) {
+                                        haptics?.perform(HapticStyle.ERROR, view)
+                                        return@LiquidGradientButton
+                                    }
+                                    val pn = recipientName.trim().ifBlank { cleanUpi.substringBefore("@") }
+                                    val upiUri = Uri.Builder()
+                                        .scheme("upi")
+                                        .authority("pay")
+                                        .appendQueryParameter("pa", cleanUpi)
+                                        .appendQueryParameter("pn", pn)
+                                        .appendQueryParameter("am", "%.2f".format(amt))
+                                        .appendQueryParameter("cu", "INR")
+                                        .appendQueryParameter("tn", "Life OS: $payCategory")
+                                        .build()
+
+                                    val pending = PendingUpiCheckout(
+                                        amount = amt,
+                                        recipientName = pn,
+                                        recipientUpi = cleanUpi,
+                                        upiAppLabel = selectedUpiApp.first,
+                                        category = payCategory,
+                                        walletId = selectedWalletId,
+                                        eventTag = payTag
+                                    )
+                                    pendingUpiCheckout = pending
+
+                                    val intent = Intent(Intent.ACTION_VIEW, upiUri).apply {
+                                        if (selectedUpiApp.second.isNotBlank()) {
+                                            setPackage(selectedUpiApp.second)
+                                        }
+                                    }
+                                    try {
+                                        upiLauncher.launch(intent)
+                                    } catch (_: Exception) {
+                                        // Target UPI app not installed; open system chooser or confirm sheet
+                                        try {
+                                            upiLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_VIEW, upiUri), "Pay with UPI"))
+                                        } catch (_: Exception) {
+                                            pendingUpiCheckout = null
+                                            showConfirmUpiDialog = pending
+                                        }
+                                    }
+                                } else {
+                                    val card = state.savedCards.firstOrNull { it.id == selectedCardId }
+                                    val instrument = card?.let { "${it.cardName} ••${it.last4}" } ?: "Debit Card"
+                                    onRecordLifeWalletPayment(
+                                        amt,
+                                        recipientName.ifBlank { "Card Merchant" },
+                                        instrument,
+                                        payCategory,
+                                        selectedWalletId,
+                                        payTag,
+                                        ""
+                                    )
+                                    amountStr = ""
+                                    recipientName = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (showAddCardDialog) {
+                    var cName by remember { mutableStateOf("") }
+                    var cLast4 by remember { mutableStateOf("") }
+                    var cNet by remember { mutableStateOf("Visa") }
+                    var cType by remember { mutableStateOf("Debit Card") }
+                    AlertDialog(
+                        onDismissRequest = { showAddCardDialog = false },
+                        title = { Text("Add Debit / Credit Card") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = cName, onValueChange = { cName = it }, label = { Text("Bank / Card Name") }, singleLine = true)
+                                OutlinedTextField(
+                                    value = cLast4,
+                                    onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) cLast4 = it },
+                                    label = { Text("Last 4 Digits") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Visa", "Mastercard", "RuPay").forEach { n ->
+                                        FilterChip(selected = cNet == n, onClick = { cNet = n }, label = { Text(n, fontSize = 11.sp) })
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Debit Card", "Credit Card").forEach { t ->
+                                        FilterChip(selected = cType == t, onClick = { cType = t }, label = { Text(t, fontSize = 11.sp) })
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                onAddSavedCard(cName, cLast4, cNet, cType)
+                                showAddCardDialog = false
+                            }) { Text("Save Card") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showAddCardDialog = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+            }
+
             BudgetTab.TRANSACTIONS -> {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search description or reference...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -344,7 +738,7 @@ fun BudgetScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.AccountBalanceWallet, null, tint = tokens.accent)
+                                Icon(Icons.Rounded.AccountBalanceWallet, null, tint = tokens.accent)
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(w.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = tokens.textPrimary)
@@ -502,7 +896,7 @@ fun BudgetScreen(
 
             BudgetTab.CATEGORY_BUDGETS -> {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("Category Budgets", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                         state.categoryBudgets.forEach { (cat, limit) ->
                             val spent = state.transactions
@@ -510,16 +904,30 @@ fun BudgetScreen(
                                 .sumOf { it.amount }
                             val ratio = (spent / limit).toFloat().coerceIn(0f, 1f)
                             Column {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(cat, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
-                                    Text("₹${"%.0f".format(spent)} / ₹${"%.0f".format(limit)}", fontSize = 12.sp, color = tokens.textMuted)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("₹${"%.0f".format(spent)} / ₹${"%.0f".format(limit)}", fontSize = 12.sp, color = tokens.textMuted)
+                                        IconButton(
+                                            onClick = {
+                                                haptics?.perform(HapticStyle.LIGHT, view)
+                                                editingBudgetCat = cat to limit
+                                            },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, "Edit limit", tint = tokens.accent, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { ratio },
-                                    color = if (ratio >= 0.9f) tokens.danger else tokens.accent,
-                                    trackColor = tokens.pillFill,
-                                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
+                                Spacer(Modifier.height(6.dp))
+                                GradientProgressBar(
+                                    progress = ratio,
+                                    height = 7.dp,
+                                    isDanger = ratio >= 0.9f
                                 )
                             }
                         }
@@ -732,6 +1140,69 @@ fun BudgetScreen(
             }
         )
     }
+
+    showConfirmUpiDialog?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { showConfirmUpiDialog = null },
+            icon = { Icon(Icons.Rounded.Verified, null, tint = tokens.accent, modifier = Modifier.size(30.dp)) },
+            title = { Text("Confirm Life Wallet Payment", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Did you complete ₹${"%.0f".format(pending.amount)} to ${pending.recipientName} (${pending.recipientUpi}) via ${pending.upiAppLabel}? Tap Log Payment to record it in your Budget & Wallet immediately.",
+                    fontSize = 13.sp,
+                    color = tokens.textMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics?.perform(HapticStyle.SUCCESS, view)
+                        onRecordLifeWalletPayment(
+                            pending.amount,
+                            pending.recipientName,
+                            pending.upiAppLabel,
+                            pending.category,
+                            pending.walletId,
+                            pending.eventTag,
+                            ""
+                        )
+                        showConfirmUpiDialog = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent)
+                ) { Text("Log Payment") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmUpiDialog = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingBudgetCat?.let { (cat, currentLimit) ->
+        var limitText by remember(cat) { mutableStateOf("%.0f".format(currentLimit)) }
+        AlertDialog(
+            onDismissRequest = { editingBudgetCat = null },
+            title = { Text("Edit $cat Monthly Budget") },
+            text = {
+                OutlinedTextField(
+                    value = limitText,
+                    onValueChange = { limitText = it },
+                    label = { Text("Monthly Limit (₹)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val v = limitText.toDoubleOrNull() ?: currentLimit
+                    onUpdateCategoryBudget(cat, v)
+                    editingBudgetCat = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingBudgetCat = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -766,10 +1237,10 @@ private fun TransactionRow(
                 color = if (tx.type == TransactionType.EXPENSE) dangerColor else successColor
             )
             IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Outlined.Edit, "Edit", tint = textMuted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Edit, "Edit", tint = textMuted, modifier = Modifier.size(16.dp))
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Outlined.DeleteOutline, "Delete", tint = textMuted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = textMuted, modifier = Modifier.size(16.dp))
             }
         }
     }

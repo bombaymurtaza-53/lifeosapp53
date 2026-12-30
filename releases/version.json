@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "2.1.0",
-  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v2.1.0-debug.apk",
-  "releaseNotes": "Strict UPI Payment Notification Scanner with allowlist, anti-hallucination, duplicate fingerprinting, audit log, and updated LifeOS app icon & header."
+  "versionCode": 8,
+  "versionName": "2.1.1",
+  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v2.1.1-debug.apk",
+  "releaseNotes": "Exact LifeOS brand icon PNG applied to both the Android launcher icon and in-app LifeOS | PageTitle header."
 }

@@ -29,6 +29,8 @@ object AppUpdateManager {
 
     private const val VERSION_JSON_URL =
         "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/version.json"
+    private const val VERSION_API_URL =
+        "https://api.github.com/repos/bombaymurtaza-53/lifeosapp53/contents/releases/version.json"
     private const val CHANNEL_ID = "lifeos_updates"
 
     fun getCurrentVersionCode(context: Context): Long {
@@ -54,36 +56,47 @@ object AppUpdateManager {
     }
 
     suspend fun checkForUpdate(context: Context): AppUpdateInfo? = withContext(Dispatchers.IO) {
-        try {
-            val conn = (URL("$VERSION_JSON_URL?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-            }
-            if (conn.responseCode !in 200..299) {
+        val localCode = getCurrentVersionCode(context)
+        val candidates = listOf(
+            VERSION_API_URL to "application/vnd.github.raw",
+            "$VERSION_JSON_URL?t=${System.currentTimeMillis()}" to "application/json"
+        )
+        for ((url, acceptHeader) in candidates) {
+            try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    useCaches = false
+                    requestMethod = "GET"
+                    setRequestProperty("Accept", acceptHeader)
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    continue
+                }
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
-                return@withContext null
-            }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
 
-            val json = JSONObject(body)
-            val remoteCode = json.optLong("versionCode", 0L)
-            val remoteName = json.optString("versionName", "")
-            val apkUrl = json.optString("apkUrl", "")
-            val notes = json.optString("releaseNotes", "New improvements and bug fixes.")
+                val json = JSONObject(body)
+                val remoteCode = json.optLong("versionCode", 0L)
+                val remoteName = json.optString("versionName", "")
+                val apkUrl = json.optString("apkUrl", "")
+                val notes = json.optString("releaseNotes", "New improvements and bug fixes.")
 
-            val localCode = getCurrentVersionCode(context)
-            if (remoteCode > localCode && apkUrl.isNotBlank()) {
-                val info = AppUpdateInfo(remoteCode, remoteName, apkUrl, notes)
-                postUpdateNotification(context, info)
-                info
-            } else {
-                null
+                if (remoteCode > localCode && apkUrl.isNotBlank()) {
+                    val info = AppUpdateInfo(remoteCode, remoteName, apkUrl, notes)
+                    postUpdateNotification(context, info)
+                    return@withContext info
+                } else if (remoteCode > 0L) {
+                    return@withContext null
+                }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-            null
         }
+        null
     }
 
     suspend fun downloadApk(
@@ -97,7 +110,7 @@ object AppUpdateManager {
             if (outFile.exists()) outFile.delete()
 
             val conn = openFollowingRedirects(apkUrl) ?: return@withContext null
-            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
+            val totalBytes = conn.contentLengthLong
 
             conn.inputStream.use { input ->
                 outFile.outputStream().use { output ->
@@ -108,11 +121,18 @@ object AppUpdateManager {
                         if (read == -1) break
                         output.write(buf, 0, read)
                         downloaded += read
-                        onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                        if (totalBytes > 0L) {
+                            onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                        }
                     }
                 }
             }
             conn.disconnect()
+            if (outFile.length() < 100_000L) {
+                outFile.delete()
+                return@withContext null
+            }
+            onProgress(1f)
             outFile
         } catch (_: Exception) {
             null

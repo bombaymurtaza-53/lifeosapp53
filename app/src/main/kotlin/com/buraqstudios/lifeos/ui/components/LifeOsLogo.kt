@@ -33,19 +33,19 @@ fun LifeOsLogo(
     showWordmark: Boolean = true
 ) {
     val tokens = LocalLifeOsTokens.current
-    val osColor = if (blackHat) tokens.textPrimary else Color(0xFFF0B68A)
+    val osColor = if (blackHat) tokens.textPrimary else Color(0xFFE88D4F)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Image(
-            painter = painterResource(id = R.drawable.lifeos_brand_icon),
-            contentDescription = "LifeOS",
-            contentScale = ContentScale.Crop,
+            painter = painterResource(id = R.drawable.lifeos_brand_icon_tight),
+            contentDescription = "LifeOS Logo",
+            contentScale = ContentScale.Fit,
             modifier = Modifier
                 .size(iconSize)
-                .clip(RoundedCornerShape(iconSize * 0.24f))
+                .clip(RoundedCornerShape(iconSize * 0.22f))
         )
 
         if (showWordmark) {

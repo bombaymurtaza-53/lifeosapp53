@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "2.2.0",
-  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.0-debug.apk",
-  "releaseNotes": "Life OS v2.2.0: Multi-user SQLite DB, Google Auth & 6-digit OTP reset, Screen Passkey Lock (PIN + Fingerprint/Face), Strong Taptic Haptics, Life Wallet (UPI App Redirect + Card Pay), App & Voice Notifications, Daily/Weekly/Monthly/Yearly Goals, and Liquid Glass UI."
+  "versionCode": 10,
+  "versionName": "2.2.1",
+  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.1-debug.apk",
+  "releaseNotes": "Life OS v2.2.1: Updated exact glossy LifeOS brand logo across launcher icon, splash screen, top bar, auth screen, and home widget."
 }

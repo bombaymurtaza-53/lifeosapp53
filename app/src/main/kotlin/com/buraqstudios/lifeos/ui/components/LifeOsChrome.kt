@@ -98,8 +98,9 @@ fun SplashScreen(
             LifeOsLogo(
                 palette = palette,
                 blackHat = blackHat,
-                iconSize = 68.dp,
-                fontSize = 36.sp
+                iconSize = 132.dp,
+                fontSize = 36.sp,
+                showWordmark = false
             )
             Spacer(Modifier.height(8.dp))
             Text(

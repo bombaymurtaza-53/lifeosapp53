@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private enum BudgetSubTab: String, CaseIterable, Identifiable {
     case overview = "Overview"

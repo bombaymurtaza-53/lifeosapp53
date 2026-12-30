@@ -2,6 +2,8 @@ import Foundation
 import SQLite3
 import CryptoKit
 
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
 struct DbUserRecord {
     let userId: String
     let email: String
@@ -124,7 +126,7 @@ final class LifeOsDatabase {
             return
         }
         if let userId {
-            sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, SQLITE_TRANSIENT)
         } else {
             sqlite3_bind_null(stmt, 1)
         }
@@ -138,7 +140,7 @@ final class LifeOsDatabase {
         guard sqlite3_prepare_v2(db, "SELECT user_id, email, name, auth_provider, google_sub FROM users WHERE user_id = ?", -1, &stmt, nil) == SQLITE_OK else {
             return nil
         }
-        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
         return DbUserRecord(
             userId: String(cString: sqlite3_column_text(stmt, 0)),
@@ -159,7 +161,7 @@ final class LifeOsDatabase {
 
         var checkStmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT user_id FROM users WHERE email = ?", -1, &checkStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             if sqlite3_step(checkStmt) == SQLITE_ROW {
                 sqlite3_finalize(checkStmt)
                 return .error("An account with this email already exists. Please log in.")
@@ -178,11 +180,11 @@ final class LifeOsDatabase {
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
             return .error("Could not create account.")
         }
-        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (cleanEmail as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 3, (cleanName as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 4, (hash as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 5, (salt as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 2, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 3, (cleanName as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 4, (hash as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 5, (salt as NSString).utf8String, -1, SQLITE_TRANSIENT)
         sqlite3_bind_double(stmt, 6, now)
         sqlite3_bind_double(stmt, 7, now)
         guard sqlite3_step(stmt) == SQLITE_DONE else {
@@ -203,7 +205,7 @@ final class LifeOsDatabase {
         defer { sqlite3_finalize(stmt) }
         let sql = "SELECT user_id, email, name, password_hash, password_salt, auth_provider, google_sub FROM users WHERE email = ?"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return .error("Query failed.") }
-        sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else {
             return .error("No account found for \(cleanEmail). Create a fresh account first.")
         }
@@ -237,7 +239,7 @@ final class LifeOsDatabase {
 
         var checkStmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT user_id, email, name, google_sub FROM users WHERE email = ?", -1, &checkStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             if sqlite3_step(checkStmt) == SQLITE_ROW {
                 let uid = String(cString: sqlite3_column_text(checkStmt, 0))
                 let em = String(cString: sqlite3_column_text(checkStmt, 1))
@@ -255,12 +257,12 @@ final class LifeOsDatabase {
         defer { sqlite3_finalize(insStmt) }
         let sql = "INSERT INTO users (user_id, email, name, password_hash, password_salt, auth_provider, google_sub, created_at, last_login_at) VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?)"
         guard sqlite3_prepare_v2(db, sql, -1, &insStmt, nil) == SQLITE_OK else { return .error("OAuth save failed.") }
-        sqlite3_bind_text(insStmt, 1, (userId as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(insStmt, 2, (cleanEmail as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(insStmt, 3, (derivedName as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(insStmt, 4, (provider as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(insStmt, 1, (userId as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(insStmt, 2, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(insStmt, 3, (derivedName as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(insStmt, 4, (provider as NSString).utf8String, -1, SQLITE_TRANSIENT)
         if let subjectId {
-            sqlite3_bind_text(insStmt, 5, (subjectId as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(insStmt, 5, (subjectId as NSString).utf8String, -1, SQLITE_TRANSIENT)
         } else {
             sqlite3_bind_null(insStmt, 5)
         }
@@ -280,7 +282,7 @@ final class LifeOsDatabase {
         var checkStmt: OpaquePointer?
         var userName = ""
         if sqlite3_prepare_v2(db, "SELECT name FROM users WHERE email = ?", -1, &checkStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(checkStmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             guard sqlite3_step(checkStmt) == SQLITE_ROW else {
                 sqlite3_finalize(checkStmt)
                 return .error("No account registered with \(cleanEmail).")
@@ -298,8 +300,8 @@ final class LifeOsDatabase {
         guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO otp_codes (email, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)", -1, &stmt, nil) == SQLITE_OK else {
             return .error("Could not generate OTP.")
         }
-        sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
-        sqlite3_bind_text(stmt, 2, (otpHash as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(stmt, 2, (otpHash as NSString).utf8String, -1, SQLITE_TRANSIENT)
         sqlite3_bind_double(stmt, 3, expiresAt)
         sqlite3_step(stmt)
 
@@ -319,7 +321,7 @@ final class LifeOsDatabase {
 
         var stmt: OpaquePointer?
         if sqlite3_prepare_v2(db, "SELECT code_hash, expires_at, attempts FROM otp_codes WHERE email = ?", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             guard sqlite3_step(stmt) == SQLITE_ROW else {
                 sqlite3_finalize(stmt)
                 return .error("No active OTP found. Request a new 6-digit code.")
@@ -341,7 +343,7 @@ final class LifeOsDatabase {
                 var up: OpaquePointer?
                 if sqlite3_prepare_v2(db, "UPDATE otp_codes SET attempts = ? WHERE email = ?", -1, &up, nil) == SQLITE_OK {
                     sqlite3_bind_int(up, 1, Int32(attempts + 1))
-                    sqlite3_bind_text(up, 2, (cleanEmail as NSString).utf8String, -1, nil)
+                    sqlite3_bind_text(up, 2, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
                     sqlite3_step(up)
                 }
                 sqlite3_finalize(up)
@@ -356,10 +358,10 @@ final class LifeOsDatabase {
         let hash = Self.hashWithSalt(newPassword, salt: salt)
         var upUser: OpaquePointer?
         if sqlite3_prepare_v2(db, "UPDATE users SET password_hash = ?, password_salt = ?, last_login_at = ? WHERE email = ?", -1, &upUser, nil) == SQLITE_OK {
-            sqlite3_bind_text(upUser, 1, (hash as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(upUser, 2, (salt as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(upUser, 1, (hash as NSString).utf8String, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_text(upUser, 2, (salt as NSString).utf8String, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(upUser, 3, Date().timeIntervalSince1970)
-            sqlite3_bind_text(upUser, 4, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(upUser, 4, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             sqlite3_step(upUser)
         }
         sqlite3_finalize(upUser)
@@ -368,7 +370,7 @@ final class LifeOsDatabase {
         var fetch: OpaquePointer?
         defer { sqlite3_finalize(fetch) }
         if sqlite3_prepare_v2(db, "SELECT user_id, email, name, auth_provider, google_sub FROM users WHERE email = ?", -1, &fetch, nil) == SQLITE_OK {
-            sqlite3_bind_text(fetch, 1, (cleanEmail as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(fetch, 1, (cleanEmail as NSString).utf8String, -1, SQLITE_TRANSIENT)
             if sqlite3_step(fetch) == SQLITE_ROW {
                 let uid = String(cString: sqlite3_column_text(fetch, 0))
                 setActiveUserId(uid)
@@ -391,7 +393,7 @@ final class LifeOsDatabase {
         guard let db else { return }
         var del: OpaquePointer?
         if sqlite3_prepare_v2(db, "DELETE FROM otp_codes WHERE email = ?", -1, &del, nil) == SQLITE_OK {
-            sqlite3_bind_text(del, 1, (email as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(del, 1, (email as NSString).utf8String, -1, SQLITE_TRANSIENT)
             sqlite3_step(del)
         }
         sqlite3_finalize(del)
@@ -453,8 +455,8 @@ final class LifeOsDatabase {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         if sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO user_states (user_id, state_json, updated_at) VALUES (?, ?, ?)", -1, &stmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(stmt, 1, (uid as NSString).utf8String, -1, nil)
-            sqlite3_bind_text(stmt, 2, (str as NSString).utf8String, -1, nil)
+            sqlite3_bind_text(stmt, 1, (uid as NSString).utf8String, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_text(stmt, 2, (str as NSString).utf8String, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(stmt, 3, Date().timeIntervalSince1970)
             sqlite3_step(stmt)
         }
@@ -467,7 +469,7 @@ final class LifeOsDatabase {
         guard sqlite3_prepare_v2(db, "SELECT state_json FROM user_states WHERE user_id = ?", -1, &stmt, nil) == SQLITE_OK else {
             return nil
         }
-        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, nil)
+        sqlite3_bind_text(stmt, 1, (userId as NSString).utf8String, -1, SQLITE_TRANSIENT)
         if sqlite3_step(stmt) == SQLITE_ROW, let cStr = sqlite3_column_text(stmt, 0) {
             return String(cString: cStr)
         }

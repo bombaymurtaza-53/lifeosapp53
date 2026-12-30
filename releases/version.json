@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.4.0",
-  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v1.4.0-debug.apk",
-  "releaseNotes": "New stylized LifeOS logo across all 4 themes, stylistic Home Screen Widget, auto-captured transaction notifications, always-on voice output, and Borrow/Lend due reminders."
+  "versionCode": 5,
+  "versionName": "1.5.0",
+  "apkUrl": "https://github.com/bombaymurtaza-53/lifeosapp53/raw/main/releases/lifeos-v1.5.0-debug.apk",
+  "releaseNotes": "Liquid Glass realism with specular edge highlights, 24-hour clock in Timetable & Tasks, Android 13+ runtime notification permission, and reliable voice notification playback."
 }

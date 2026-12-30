@@ -413,4 +413,7 @@ fun TasksScreen(
             Text("XP: ${state.profile.xp}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tokens.accent)
         }
     }
+
+    var schedulingTask by remember { mutableStateOf<TaskItem?>(null) }
+    LaunchedEffect(Unit) { }
 }

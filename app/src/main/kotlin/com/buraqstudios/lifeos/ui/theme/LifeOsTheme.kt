@@ -316,12 +316,21 @@ fun LifeOsBackground(content: @Composable BoxScope.() -> Unit) {
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
-    val elevation = if (tokens.isDark) 0.dp else 4.dp
+    val elevation = if (tokens.isDark) 0.dp else 6.dp
+    val specularBorder = BorderStroke(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                if (tokens.isDark) Color(0x4DFFFFFF) else Color(0xE6FFFFFF),
+                tokens.cardBorder
+            )
+        )
+    )
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -340,7 +349,7 @@ fun GlassCard(
             },
             shape = RoundedCornerShape(cornerRadius),
             color = tokens.cardFill,
-            border = BorderStroke(1.dp, tokens.cardBorder),
+            border = specularBorder,
             shadowElevation = elevation,
             content = content
         )
@@ -349,7 +358,7 @@ fun GlassCard(
             modifier = modifier,
             shape = RoundedCornerShape(cornerRadius),
             color = tokens.cardFill,
-            border = BorderStroke(1.dp, tokens.cardBorder),
+            border = specularBorder,
             shadowElevation = elevation,
             content = content
         )

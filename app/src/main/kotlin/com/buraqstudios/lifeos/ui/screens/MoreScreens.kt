@@ -383,7 +383,14 @@ fun TimetableScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Add Time Block for $selectedDate", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text("Time") }, singleLine = true, modifier = Modifier.width(110.dp))
+                    OutlinedTextField(
+                        value = time,
+                        onValueChange = { time = it },
+                        label = { Text("Time (24h)") },
+                        placeholder = { Text("14:30") },
+                        singleLine = true,
+                        modifier = Modifier.width(115.dp)
+                    )
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Activity / Task") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Button(

@@ -298,12 +298,13 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         category: String,
         priority: TaskPriority,
         reminderTimeHHmm: String = "",
-        enableVoiceReminder: Boolean = false
+        enableVoiceReminder: Boolean = false,
+        reminderDate: String = ""
     ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
         val taskId = UUID.randomUUID().toString()
-        val todayStr = LocalDate.now().toString()
+        val effectiveDate = reminderDate.trim().ifBlank { LocalDate.now().toString() }
         val cleanTime = reminderTimeHHmm.trim()
         val newTask = TaskItem(
             id = taskId,
@@ -312,15 +313,15 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
             priority = priority,
             isDone = false,
             inTimetable = cleanTime.isNotBlank(),
-            createdAt = todayStr,
-            scheduledTime = if (cleanTime.isNotBlank()) "$todayStr $cleanTime" else "",
+            createdAt = LocalDate.now().toString(),
+            scheduledTime = if (cleanTime.isNotBlank()) "$effectiveDate $cleanTime" else "",
             remindVoiceText = if (enableVoiceReminder) "Reminder: $clean" else ""
         )
         updateAndSave { cur ->
             val newBlocks = if (cleanTime.isNotBlank()) {
                 (cur.timeBlocks + TimeBlockItem(
                     id = UUID.randomUUID().toString(),
-                    date = todayStr,
+                    date = effectiveDate,
                     time = cleanTime,
                     title = clean,
                     category = category
@@ -331,9 +332,10 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
 
         if (cleanTime.isNotBlank()) {
             try {
+                val parsedDate = LocalDate.parse(effectiveDate)
                 val parsedTime = java.time.LocalTime.parse(cleanTime)
-                var targetDt = java.time.LocalDateTime.of(LocalDate.now(), parsedTime)
-                if (targetDt.isBefore(java.time.LocalDateTime.now())) {
+                var targetDt = java.time.LocalDateTime.of(parsedDate, parsedTime)
+                if (reminderDate.isBlank() && targetDt.isBefore(java.time.LocalDateTime.now())) {
                     targetDt = targetDt.plusDays(1)
                 }
                 val millis = targetDt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -350,7 +352,7 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
                     remindWhatsapp = false,
                     waNumber = s.profile.whatsappNumber
                 )
-                showToast("Task added with reminder at $cleanTime.")
+                showToast("Task added with reminder on $effectiveDate at $cleanTime.")
                 return
             } catch (_: Exception) {
             }
@@ -696,14 +698,20 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         cadence: GoalCadence,
         targetValue: Float,
         unit: String,
-        category: String
+        category: String,
+        targetDate: String = "",
+        targetTime: String = "",
+        remindVoice: Boolean = true
     ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
         val safeTarget = targetValue.coerceAtLeast(1f)
         val today = LocalDate.now().toString()
+        val cleanDate = targetDate.trim()
+        val cleanTime = targetTime.trim()
+        val goalId = UUID.randomUUID().toString()
         val goal = GoalItem(
-            id = UUID.randomUUID().toString(),
+            id = goalId,
             title = clean,
             cadence = cadence,
             targetValue = safeTarget,
@@ -712,9 +720,40 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
             category = category.trim().ifEmpty { "General" },
             isCompleted = false,
             createdAt = today,
-            lastUpdated = today
+            lastUpdated = today,
+            targetDate = cleanDate,
+            targetTime = cleanTime,
+            remindVoice = remindVoice
         )
         updateAndSave { it.copy(goals = listOf(goal) + it.goals) }
+
+        if (cleanDate.isNotBlank() || cleanTime.isNotBlank()) {
+            try {
+                val parsedDate = if (cleanDate.isNotBlank()) LocalDate.parse(cleanDate) else LocalDate.now()
+                val parsedTime = if (cleanTime.isNotBlank()) java.time.LocalTime.parse(cleanTime) else java.time.LocalTime.of(9, 0)
+                var targetDt = java.time.LocalDateTime.of(parsedDate, parsedTime)
+                if (cleanDate.isBlank() && targetDt.isBefore(java.time.LocalDateTime.now())) {
+                    targetDt = targetDt.plusDays(1)
+                }
+                val millis = targetDt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val s = _state.value
+                ReminderReceiver.scheduleReminder(
+                    context = getApplication(),
+                    requestCode = goalId.hashCode(),
+                    triggerAtMillis = millis,
+                    title = "${cadence.label} Goal: $clean",
+                    voiceText = if (remindVoice || s.profile.alwaysVoiceOutput) "Goal reminder: $clean" else "",
+                    email = s.profile.email,
+                    smtpUrl = s.profile.smtpServerUrl,
+                    remindEmail = false,
+                    remindWhatsapp = false,
+                    waNumber = s.profile.whatsappNumber
+                )
+                showToast("${cadence.label} goal \"$clean\" added with reminder on $parsedDate at $parsedTime.")
+                return
+            } catch (_: Exception) {
+            }
+        }
         showToast("${cadence.label} goal \"$clean\" added.")
     }
 

@@ -98,22 +98,16 @@ fun SplashScreen(
             LifeOsLogo(
                 palette = palette,
                 blackHat = blackHat,
-                iconSize = 156.dp,
+                iconSize = 84.dp,
                 fontSize = 36.sp,
-                showWordmark = false
+                showWordmark = true,
+                showIcon = false
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Built to Keep You Ahead.",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = tokens.textMuted
-            )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(26.dp))
             GradientProgressBar(
                 progress = progress,
-                modifier = Modifier.width(210.dp),
-                height = 5.dp
+                modifier = Modifier.width(220.dp),
+                height = 6.dp
             )
             Spacer(Modifier.height(14.dp))
             Text(

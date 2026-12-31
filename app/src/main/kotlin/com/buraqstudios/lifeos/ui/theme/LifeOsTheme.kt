@@ -246,10 +246,10 @@ private val LifeOsTypography = Typography(
         letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
         letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(

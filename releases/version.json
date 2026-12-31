@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "2.2.2",
-  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.2-debug.apk",
-  "releaseNotes": "Life OS v2.2.2: Fixed bank/UPI/SMS payment auto-read, added QR Scanner & Phone Number pay to Life Wallet, fixed exact-alarm & voice reminders, added Life-Smart Shopping deal comparison, and updated the Life OS logo."
+  "versionCode": 12,
+  "versionName": "2.2.3",
+  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.3-debug.apk",
+  "releaseNotes": "Life OS v2.2.3: Glassy Weekly/Monthly curved-arc Live Calendar & luminous horizontal Ruler Time Picker across Tasks, Timetable & Goals, themed LIFE OS wordmark fonts, and new obsidian-cyan-gold L app logo."
 }

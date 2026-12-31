@@ -24,10 +24,15 @@ import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.LifeOsState
 import com.buraqstudios.lifeos.model.TaskItem
 import com.buraqstudios.lifeos.model.TaskPriority
+import com.buraqstudios.lifeos.ui.components.GlassyCalendarCard
+import com.buraqstudios.lifeos.ui.components.GlassyRulerTimePicker
 import com.buraqstudios.lifeos.ui.theme.GlassCard
 import com.buraqstudios.lifeos.ui.theme.HapticStyle
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 private enum class TaskFilter(val label: String) {
     ALL("All"),
@@ -39,11 +44,11 @@ private enum class TaskFilter(val label: String) {
 @Composable
 fun TasksScreen(
     state: LifeOsState,
-    onAddTask: (String, String, TaskPriority, String, Boolean) -> Unit,
+    onAddTask: (String, String, TaskPriority, String, Boolean, String) -> Unit,
     onToggleTask: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
     onFocusTask: (TaskItem) -> Unit,
-    onScheduleTask: (TaskItem) -> Unit,
+    onScheduleTask: (TaskItem, String, String) -> Unit,
     onResetTasks: () -> Unit
 ) {
     val tokens = LocalLifeOsTokens.current
@@ -55,9 +60,12 @@ fun TasksScreen(
     var filterCategory by remember { mutableStateOf("All") }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskPriority by remember { mutableStateOf(TaskPriority.MEDIUM) }
-    var reminderTime by remember { mutableStateOf("") }
+    var reminderDate by remember { mutableStateOf(LocalDate.now()) }
+    var reminderLocalTime by remember { mutableStateOf(LocalTime.now().plusHours(1).withSecond(0).withNano(0)) }
     var voiceReminder by remember { mutableStateOf(true) }
     var showReminderOpts by remember { mutableStateOf(false) }
+    var showReminderCalendar by remember { mutableStateOf(false) }
+    var schedulingTask by remember { mutableStateOf<TaskItem?>(null) }
     var statusFilter by remember { mutableStateOf(TaskFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -235,9 +243,11 @@ fun TasksScreen(
                     FilledIconButton(
                         onClick = {
                             haptics?.perform(HapticStyle.MEDIUM, view)
-                            onAddTask(newTaskTitle, newTaskCategory, newTaskPriority, reminderTime, voiceReminder)
+                            val remTime = if (showReminderOpts) reminderLocalTime.format(DateTimeFormatter.ofPattern("HH:mm")) else ""
+                            val remDate = if (showReminderOpts) reminderDate.toString() else ""
+                            onAddTask(newTaskTitle, newTaskCategory, newTaskPriority, remTime, voiceReminder, remDate)
                             newTaskTitle = ""
-                            reminderTime = ""
+                            showReminderOpts = false
                         },
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = tokens.accent),
                         shape = RoundedCornerShape(12.dp)
@@ -265,28 +275,12 @@ fun TasksScreen(
                         Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(15.dp), tint = tokens.accent)
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            if (showReminderOpts) "Hide reminder options" else "+ Set app & voice reminder",
+                            if (showReminderOpts) "Hide live reminder picker" else "+ Set app & voice reminder",
                             fontSize = 11.sp,
                             color = tokens.accent
                         )
                     }
-                }
-
-                if (showReminderOpts) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = reminderTime,
-                            onValueChange = { reminderTime = it },
-                            label = { Text("Time (24h HH:mm)") },
-                            placeholder = { Text("18:30") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
+                    if (showReminderOpts) {
                         FilterChip(
                             selected = voiceReminder,
                             onClick = {
@@ -297,6 +291,54 @@ fun TasksScreen(
                             leadingIcon = { Icon(Icons.Rounded.RecordVoiceOver, null, modifier = Modifier.size(14.dp)) }
                         )
                     }
+                }
+
+                if (showReminderOpts) {
+                    Surface(
+                        onClick = {
+                            haptics?.perform(HapticStyle.SELECTION, view)
+                            showReminderCalendar = !showReminderCalendar
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = tokens.pillFill,
+                        border = BorderStroke(0.5.dp, tokens.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.CalendarToday, null, tint = tokens.accent, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Reminder Date: ${reminderDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.textPrimary
+                                )
+                            }
+                            Text(
+                                text = if (showReminderCalendar) "Hide Calendar" else "Change Date",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = tokens.accent
+                            )
+                        }
+                    }
+
+                    if (showReminderCalendar) {
+                        GlassyCalendarCard(
+                            selectedDate = reminderDate,
+                            onSelectDate = { reminderDate = it }
+                        )
+                    }
+
+                    GlassyRulerTimePicker(
+                        selectedTime = reminderLocalTime,
+                        onTimeChange = { reminderLocalTime = it },
+                        label = "Task Reminder Time"
+                    )
                 }
             }
         }
@@ -442,7 +484,10 @@ fun TasksScreen(
                                     }
                                 }
                                 Surface(
-                                    onClick = { onScheduleTask(task) },
+                                    onClick = {
+                                        haptics?.perform(HapticStyle.SELECTION, view)
+                                        schedulingTask = task
+                                    },
                                     shape = RoundedCornerShape(8.dp),
                                     color = tokens.pillFill
                                 ) {
@@ -474,6 +519,56 @@ fun TasksScreen(
         }
     }
 
-    var schedulingTask by remember { mutableStateOf<TaskItem?>(null) }
-    LaunchedEffect(Unit) { }
+    schedulingTask?.let { targetTask ->
+        var schedDate by remember(targetTask.id) { mutableStateOf(LocalDate.now()) }
+        var schedTime by remember(targetTask.id) { mutableStateOf(LocalTime.now().plusHours(1).withSecond(0).withNano(0)) }
+
+        AlertDialog(
+            onDismissRequest = { schedulingTask = null },
+            title = {
+                Text(
+                    text = "Schedule \"${targetTask.title}\"",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassyCalendarCard(
+                        selectedDate = schedDate,
+                        onSelectDate = { schedDate = it }
+                    )
+                    GlassyRulerTimePicker(
+                        selectedTime = schedTime,
+                        onTimeChange = { schedTime = it },
+                        label = "Reminder & Start Time",
+                        reminderOffsetMinutes = 5
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptics?.perform(HapticStyle.SUCCESS, view)
+                        onScheduleTask(
+                            targetTask,
+                            schedTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+                            schedDate.toString()
+                        )
+                        schedulingTask = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Schedule & Remind") }
+            },
+            dismissButton = {
+                TextButton(onClick = { schedulingTask = null }) { Text("Cancel") }
+            }
+        )
+    }
 }

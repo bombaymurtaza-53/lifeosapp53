@@ -159,7 +159,10 @@ data class GoalItem(
     val category: String = "General",
     val isCompleted: Boolean = false,
     val createdAt: String = "2026-12-30",
-    val lastUpdated: String = "2026-12-30"
+    val lastUpdated: String = "2026-12-30",
+    val targetDate: String = "",
+    val targetTime: String = "",
+    val remindVoice: Boolean = true
 )
 
 @Serializable

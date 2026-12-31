@@ -35,6 +35,8 @@ import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.*
+import com.buraqstudios.lifeos.ui.components.GlassyCalendarCard
+import com.buraqstudios.lifeos.ui.components.GlassyRulerTimePicker
 import com.buraqstudios.lifeos.ui.theme.GlassCard
 import com.buraqstudios.lifeos.ui.theme.GradientProgressBar
 import com.buraqstudios.lifeos.ui.theme.HapticStyle
@@ -43,7 +45,9 @@ import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
 import com.buraqstudios.lifeos.viewmodel.FocusMode
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 
 enum class MoreSubScreen(val title: String, val subtitle: String, val icon: ImageVector) {
     MENU("More", "All Life OS modules", Icons.Rounded.GridView),
@@ -307,7 +311,7 @@ fun PluginsScreen(
     onTogglePlugin: (Boolean?, Boolean?, Boolean?, Boolean?) -> Unit,
     onAddCustomDayType: (String) -> Unit,
     onRemoveCustomDayType: (String) -> Unit = {},
-    onAddGoal: (String, GoalCadence, Float, String, String) -> Unit = { _, _, _, _, _ -> },
+    onAddGoal: (String, GoalCadence, Float, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onIncrementGoal: (String, Float) -> Unit = { _, _ -> },
     onDeleteGoal: (String) -> Unit = {},
     onOpenJournal: () -> Unit
@@ -322,6 +326,10 @@ fun PluginsScreen(
     var goalUnit by remember { mutableStateOf("times") }
     var goalCadence by remember { mutableStateOf(GoalCadence.DAILY) }
     var goalFilter by remember { mutableStateOf<GoalCadence?>(null) }
+    var goalTargetDate by remember { mutableStateOf(LocalDate.now()) }
+    var goalTargetTime by remember { mutableStateOf(LocalTime.of(9, 0)) }
+    var goalRemindVoice by remember { mutableStateOf(true) }
+    var showGoalPickers by remember { mutableStateOf(true) }
 
     Column(
         modifier = Modifier
@@ -373,9 +381,28 @@ fun PluginsScreen(
         if (state.plugins.goalsEnabled) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Flag, null, tint = tokens.accent, modifier = Modifier.size(20.dp))
-                        Text("Goal Setting", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Flag, null, tint = tokens.accent, modifier = Modifier.size(20.dp))
+                            Text("Goal Setting", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                        }
+                        TextButton(
+                            onClick = {
+                                haptics?.perform(HapticStyle.LIGHT, view)
+                                showGoalPickers = !showGoalPickers
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                if (showGoalPickers) "Collapse Calendar" else "Live Calendar & Time",
+                                fontSize = 11.sp,
+                                color = tokens.accent
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -387,6 +414,13 @@ fun PluginsScreen(
                                 onClick = {
                                     haptics?.perform(HapticStyle.SELECTION, view)
                                     goalCadence = cad
+                                    goalTargetDate = when (cad) {
+                                        GoalCadence.DAILY -> LocalDate.now()
+                                        GoalCadence.WEEKLY -> LocalDate.now().plusDays(7)
+                                        GoalCadence.MONTHLY -> LocalDate.now().plusMonths(1)
+                                        GoalCadence.YEARLY -> LocalDate.now().plusYears(1)
+                                    }
+                                    showGoalPickers = true
                                 },
                                 label = { Text(cad.label, fontSize = 11.sp) }
                             )
@@ -419,8 +453,29 @@ fun PluginsScreen(
                             modifier = Modifier.weight(1.4f)
                         )
                     }
+
+                    if (showGoalPickers) {
+                        val goalMarkedDates = remember(state.goals) {
+                            state.goals.mapNotNull { runCatching { LocalDate.parse(it.targetDate) }.getOrNull() }.toSet()
+                        }
+                        GlassyCalendarCard(
+                            selectedDate = goalTargetDate,
+                            onSelectDate = { goalTargetDate = it },
+                            markedDates = goalMarkedDates
+                        )
+                        GlassyRulerTimePicker(
+                            selectedTime = goalTargetTime,
+                            onTimeChange = { goalTargetTime = it },
+                            label = "Goal Reminder Time"
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = goalRemindVoice, onCheckedChange = { goalRemindVoice = it })
+                            Text("Speak voice reminder for this goal", fontSize = 12.sp, color = tokens.textPrimary)
+                        }
+                    }
+
                     LiquidGradientButton(
-                        text = "Add ${goalCadence.label} Goal",
+                        text = "Add ${goalCadence.label} Goal (${goalTargetDate.format(DateTimeFormatter.ofPattern("MMM d"))} · ${goalTargetTime.format(DateTimeFormatter.ofPattern("hh:mm a"))})",
                         icon = Icons.Rounded.AddTask,
                         onClick = {
                             onAddGoal(
@@ -428,7 +483,10 @@ fun PluginsScreen(
                                 goalCadence,
                                 goalTarget.toFloatOrNull() ?: 1f,
                                 goalUnit,
-                                "Personal"
+                                "Personal",
+                                goalTargetDate.toString(),
+                                goalTargetTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+                                goalRemindVoice
                             )
                             goalTitle = ""
                         },
@@ -483,6 +541,14 @@ fun PluginsScreen(
                                                 fontSize = 11.sp,
                                                 color = if (g.isCompleted) tokens.success else tokens.textMuted
                                             )
+                                            if (g.targetDate.isNotBlank() || g.targetTime.isNotBlank()) {
+                                                Text(
+                                                    text = "Target: ${g.targetDate.ifBlank { "Today" }} ${g.targetTime}".trim(),
+                                                    fontSize = 10.sp,
+                                                    color = tokens.accent,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                            }
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (!g.isCompleted) {
@@ -561,15 +627,18 @@ fun TimetableScreen(
     onTestReminderVoice: () -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
-    val today = LocalDate.now().toString()
-    var selectedDate by remember { mutableStateOf(today) }
+    var selectedLocalDate by remember { mutableStateOf(LocalDate.now()) }
+    val selectedDate = selectedLocalDate.toString()
     var destDate by remember { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
-    var time by remember { mutableStateOf("09:00") }
+    var selectedLocalTime by remember { mutableStateOf(LocalTime.of(9, 0)) }
     var title by remember { mutableStateOf("") }
     var remindMinutes by remember { mutableStateOf(5) }
     var voiceAlert by remember { mutableStateOf(true) }
 
     val dayBlocks = state.timeBlocks.filter { it.date == selectedDate }
+    val markedDates = remember(state.timeBlocks) {
+        state.timeBlocks.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }.toSet()
+    }
 
     Column(
         modifier = Modifier
@@ -594,36 +663,54 @@ fun TimetableScreen(
             }
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Copy this day's timetable", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                Text("Copies start incomplete and are independent of the original tasks.", fontSize = 12.sp, color = tokens.textMuted)
-                OutlinedTextField(value = destDate, onValueChange = { destDate = it }, label = { Text("Destination date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(
-                    onClick = { onCopyDay(selectedDate, destDate) },
-                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Copy to destination date") }
+        GlassyCalendarCard(
+            selectedDate = selectedLocalDate,
+            onSelectDate = { selectedLocalDate = it },
+            markedDates = markedDates,
+            noteText = title,
+            onNoteChange = { title = it },
+            actionLabel = "+ Add Block",
+            onActionClick = {
+                if (title.isNotBlank()) {
+                    onAddBlock(
+                        selectedDate,
+                        selectedLocalTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        title,
+                        "General",
+                        remindMinutes,
+                        voiceAlert
+                    )
+                    title = ""
+                }
             }
-        }
+        )
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Add Time Block for $selectedDate", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = time,
-                        onValueChange = { time = it },
-                        label = { Text("Time (24h)") },
-                        placeholder = { Text("14:30") },
-                        singleLine = true,
-                        modifier = Modifier.width(115.dp)
-                    )
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Activity / Task") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Set Time Block & Reminder ($selectedDate)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Activity / Task") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                GlassyRulerTimePicker(
+                    selectedTime = selectedLocalTime,
+                    onTimeChange = { selectedLocalTime = it },
+                    label = "Block Start Time",
+                    reminderOffsetMinutes = remindMinutes
+                )
                 Text("Reminder lead time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf(0 to "On time", 5 to "5m early", 10 to "10m early", 15 to "15m early").forEach { (mins, label) ->
                         FilterChip(
                             selected = remindMinutes == mins,
@@ -638,13 +725,34 @@ fun TimetableScreen(
                 }
                 Button(
                     onClick = {
-                        onAddBlock(selectedDate, time, title, "General", remindMinutes, voiceAlert)
+                        onAddBlock(
+                            selectedDate,
+                            selectedLocalTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+                            title,
+                            "General",
+                            remindMinutes,
+                            voiceAlert
+                        )
                         title = ""
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("+ Add Time Block & Schedule Alert") }
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Copy this day's timetable", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Text("Copies start incomplete and are independent of the original tasks.", fontSize = 12.sp, color = tokens.textMuted)
+                OutlinedTextField(value = destDate, onValueChange = { destDate = it }, label = { Text("Destination date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = { onCopyDay(selectedDate, destDate) },
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Copy to destination date") }
             }
         }
 

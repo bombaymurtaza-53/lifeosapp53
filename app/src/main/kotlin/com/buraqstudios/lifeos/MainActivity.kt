@@ -271,7 +271,9 @@ class MainActivity : FragmentActivity() {
                                                 currentTab = BottomTab.MORE
                                                 moreSubScreen = MoreSubScreen.FOCUS
                                             },
-                                            onScheduleTask = { task -> vm.scheduleTaskToTimetable(task) },
+                                            onScheduleTask = { task, timeStr, dateStr ->
+                                                vm.scheduleTaskToTimetable(task, time = timeStr, date = dateStr)
+                                            },
                                             onResetTasks = vm::resetTasks
                                         )
 

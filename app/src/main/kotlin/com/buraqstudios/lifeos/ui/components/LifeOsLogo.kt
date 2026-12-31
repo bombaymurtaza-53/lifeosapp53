@@ -30,37 +30,40 @@ fun LifeOsLogo(
     blackHat: Boolean,
     iconSize: Dp = 32.dp,
     fontSize: TextUnit = 19.sp,
-    showWordmark: Boolean = true
+    showWordmark: Boolean = true,
+    showIcon: Boolean = false
 ) {
     val tokens = LocalLifeOsTokens.current
-    val osColor = if (blackHat) tokens.textPrimary else Color(0xFFE88D4F)
+    val wordmarkRes = when {
+        tokens.isDark || blackHat -> R.drawable.lifeos_wordmark_dark
+        palette == AppPalette.BLUE -> R.drawable.lifeos_wordmark_blue
+        palette == AppPalette.BROWN -> R.drawable.lifeos_wordmark_brown
+        palette == AppPalette.PEACH -> R.drawable.lifeos_wordmark_peach
+        else -> R.drawable.lifeos_wordmark_blue
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.lifeos_brand_icon_tight),
-            contentDescription = "LifeOS Logo",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .size(iconSize)
-                .clip(RoundedCornerShape(iconSize * 0.22f))
-        )
+        if (showIcon || !showWordmark) {
+            Image(
+                painter = painterResource(id = R.drawable.lifeos_brand_icon_tight),
+                contentDescription = "LifeOS App Icon",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(iconSize)
+                    .clip(RoundedCornerShape(iconSize * 0.22f))
+            )
+        }
 
         if (showWordmark) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = tokens.textPrimary, fontWeight = FontWeight.Bold)) {
-                        append("Life")
-                    }
-                    withStyle(SpanStyle(color = osColor, fontWeight = FontWeight.Bold)) {
-                        append("OS")
-                    }
-                },
-                fontFamily = FontFamily.SansSerif,
-                fontSize = fontSize,
-                letterSpacing = (-0.4).sp
+            val wordmarkHeight = if (fontSize.value >= 30f) 118.dp else 32.dp
+            Image(
+                painter = painterResource(id = wordmarkRes),
+                contentDescription = "LIFE OS — Built to Keep You Ahead.",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.height(wordmarkHeight)
             )
         }
     }

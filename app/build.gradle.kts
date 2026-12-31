@@ -11,8 +11,8 @@ android {
     applicationId = "com.buraqstudios.lifeos"
     minSdk = 26
     targetSdk = 36
-    versionCode = 10
-    versionName = "2.2.1"
+    versionCode = 11
+    versionName = "2.2.2"
   }
 
   buildTypes {
@@ -92,4 +92,8 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services.auth)
   implementation(libs.googleid)
+
+  // UPI QR Code Scanner
+  implementation(libs.zxing.android.embedded)
+  implementation(libs.zxing.core)
 }

@@ -227,6 +227,24 @@ data class UpiAuditEntry(
 )
 
 @Serializable
+data class RecentPayee(
+    val id: String,
+    val name: String,
+    val upiId: String = "",
+    val phoneNumber: String = "",
+    val defaultCategory: String = "Other",
+    val lastAmount: Double = 0.0
+)
+
+@Serializable
+data class AffiliateTags(
+    val amazonTag: String = "lifeos-21",
+    val flipkartAffId: String = "lifeos",
+    val myntraUtm: String = "lifeos_app",
+    val meeshoRef: String = "lifeos_deals"
+)
+
+@Serializable
 data class LifeOsState(
     val isLoggedIn: Boolean = false,
     val profile: UserProfile = UserProfile(),
@@ -235,6 +253,7 @@ data class LifeOsState(
     val transactions: List<TransactionItem> = emptyList(),
     val wallets: List<WalletItem> = emptyList(),
     val savedCards: List<SavedCardItem> = emptyList(),
+    val recentPayees: List<RecentPayee> = emptyList(),
     val borrowLends: List<BorrowLendItem> = emptyList(),
     val billSplits: List<BillSplitItem> = emptyList(),
     val timeBlocks: List<TimeBlockItem> = emptyList(),
@@ -246,6 +265,7 @@ data class LifeOsState(
     val chatMessages: List<ChatMessage> = emptyList(),
     val upiAuditLog: List<UpiAuditEntry> = emptyList(),
     val upiFingerprints: List<String> = emptyList(),
+    val affiliateTags: AffiliateTags = AffiliateTags(),
     val categoryBudgets: Map<String, Double> = mapOf(
         "Food" to 4000.0,
         "Transport" to 1500.0,

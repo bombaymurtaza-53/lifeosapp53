@@ -98,7 +98,7 @@ fun SplashScreen(
             LifeOsLogo(
                 palette = palette,
                 blackHat = blackHat,
-                iconSize = 132.dp,
+                iconSize = 156.dp,
                 fontSize = 36.sp,
                 showWordmark = false
             )

@@ -30,12 +30,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.*
+import com.buraqstudios.lifeos.service.TransactionNotificationListener
 import com.buraqstudios.lifeos.ui.theme.GlassCard
 import com.buraqstudios.lifeos.ui.theme.GradientProgressBar
 import com.buraqstudios.lifeos.ui.theme.HapticStyle
 import com.buraqstudios.lifeos.ui.theme.LiquidGradientButton
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsHaptics
 import com.buraqstudios.lifeos.ui.theme.LocalLifeOsTokens
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.time.LocalDate
 
 private enum class BudgetTab(val label: String) {
@@ -52,6 +55,7 @@ private data class PendingUpiCheckout(
     val amount: Double,
     val recipientName: String,
     val recipientUpi: String,
+    val recipientPhone: String = "",
     val upiAppLabel: String,
     val category: String,
     val walletId: String,
@@ -76,7 +80,7 @@ fun BudgetScreen(
     onSendBorrowReminder: (BorrowLendItem) -> Unit,
     onAddSavedCard: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onDeleteSavedCard: (String) -> Unit = {},
-    onRecordLifeWalletPayment: (Double, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onRecordLifeWalletPayment: (Double, String, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onUpdateCategoryBudget: (String, Double) -> Unit = { _, _ -> }
 ) {
     val tokens = LocalLifeOsTokens.current
@@ -109,12 +113,14 @@ fun BudgetScreen(
             haptics?.perform(HapticStyle.SUCCESS, view)
             onRecordLifeWalletPayment(
                 pending.amount,
-                pending.recipientName.ifBlank { pending.recipientUpi },
+                pending.recipientName.ifBlank { pending.recipientUpi.ifBlank { pending.recipientPhone } },
                 pending.upiAppLabel,
                 pending.category,
                 pending.walletId,
                 pending.eventTag,
-                txnRef
+                txnRef,
+                pending.recipientUpi,
+                pending.recipientPhone
             )
         } else if (!lower.contains("status=failure")) {
             // Many UPI apps return RESULT_CANCELED or empty extras even after user completes/cancels;
@@ -322,20 +328,45 @@ fun BudgetScreen(
                     }
                 }
 
-                // Auto-Read Bank/UPI Notifications Card
+                // Auto-Read Bank/UPI/SMS Notifications Card + Live Audit Log
+                val listenerActive = remember(state.upiAuditLog.size) {
+                    TransactionNotificationListener.isNotificationAccessEnabled(context)
+                }
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Auto-Read Payment Notifications", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
-                        Text("Automatically capture UPI/Bank alerts here, then edit category & event tag.", fontSize = 11.sp, color = tokens.textMuted)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Auto-Read Payment Alerts", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = tokens.textPrimary)
+                            Surface(
+                                shape = CircleShape,
+                                color = (if (listenerActive) tokens.success else tokens.danger).copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = if (listenerActive) "Active ✓" else "Access Off",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (listenerActive) tokens.success else tokens.danger,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            "Captures Google Pay, PhonePe, Paytm, Bank & SMS debit/credit notifications automatically.",
+                            fontSize = 11.sp,
+                            color = tokens.textMuted
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = onOpenNotificationAccess,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Enable Access", fontSize = 12.sp) }
+                            ) { Text(if (listenerActive) "Settings" else "Enable Access", fontSize = 12.sp) }
                             Button(
                                 onClick = onTestAutoRead,
                                 colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
@@ -343,13 +374,46 @@ fun BudgetScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text("Test Sample Alert", fontSize = 12.sp) }
                         }
+
+                        if (state.upiAuditLog.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Recent Scan Log", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = tokens.textMuted)
+                            state.upiAuditLog.take(3).forEach { log ->
+                                val statusColor = when (log.status) {
+                                    UpiAuditStatus.ACCEPTED -> tokens.success
+                                    UpiAuditStatus.DUPLICATE -> tokens.accent
+                                    UpiAuditStatus.REJECTED -> tokens.danger
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${log.appName}: ${log.reason}",
+                                        fontSize = 11.sp,
+                                        color = tokens.textMuted,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        log.status.name,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = statusColor
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             BudgetTab.LIFE_WALLET -> {
-                var payMethod by remember { mutableStateOf("UPI App") } // "UPI App" or "Card"
+                var payMethod by remember { mutableStateOf("Scan QR") } // "Scan QR", "Phone", "UPI ID", "Card"
                 var recipientUpi by remember { mutableStateOf("") }
+                var recipientPhone by remember { mutableStateOf("") }
+                var selectedPhoneHandle by remember { mutableStateOf("@okaxis") }
                 var recipientName by remember { mutableStateOf("") }
                 var amountStr by remember { mutableStateOf("") }
                 var payCategory by remember { mutableStateOf("Food") }
@@ -358,6 +422,67 @@ fun BudgetScreen(
                 var selectedWalletId by remember { mutableStateOf(state.wallets.firstOrNull()?.id.orEmpty()) }
                 var selectedCardId by remember { mutableStateOf(state.savedCards.firstOrNull()?.id.orEmpty()) }
                 var showAddCardDialog by remember { mutableStateOf(false) }
+                var qrStatusMsg by remember { mutableStateOf<String?>(null) }
+
+                val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { res ->
+                    val contents = res.contents
+                    if (!contents.isNullOrBlank()) {
+                        haptics?.perform(HapticStyle.SUCCESS, view)
+                        try {
+                            val parsed = Uri.parse(contents)
+                            if (parsed.scheme.equals("upi", true)) {
+                                val pa = parsed.getQueryParameter("pa").orEmpty()
+                                val pn = parsed.getQueryParameter("pn").orEmpty()
+                                val am = parsed.getQueryParameter("am").orEmpty()
+                                if (pa.isNotBlank()) recipientUpi = pa
+                                if (pn.isNotBlank()) recipientName = pn
+                                if (am.isNotBlank() && (am.toDoubleOrNull() ?: 0.0) > 0) amountStr = am
+                                qrStatusMsg = "QR Scanned: ${pn.ifBlank { pa }} ($pa)"
+                            } else {
+                                qrStatusMsg = "Scanned code: $contents"
+                            }
+                        } catch (_: Exception) {
+                            qrStatusMsg = "Scanned: $contents"
+                        }
+                    }
+                }
+
+                val cameraPermLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        qrLauncher.launch(
+                            ScanOptions().apply {
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                setPrompt("Scan any UPI QR Code (GPay, PhonePe, Paytm, BharatPe)")
+                                setBeepEnabled(true)
+                                setOrientationLocked(false)
+                            }
+                        )
+                    } else {
+                        qrStatusMsg = "Camera permission is needed to scan UPI QR codes."
+                    }
+                }
+
+                fun launchQrScanner() {
+                    haptics?.perform(HapticStyle.MEDIUM, view)
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.CAMERA
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        qrLauncher.launch(
+                            ScanOptions().apply {
+                                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                setPrompt("Scan any UPI QR Code (GPay, PhonePe, Paytm, BharatPe)")
+                                setBeepEnabled(true)
+                                setOrientationLocked(false)
+                            }
+                        )
+                    } else {
+                        cameraPermLauncher.launch(android.Manifest.permission.CAMERA)
+                    }
+                }
 
                 val upiApps = listOf(
                     "Any UPI App" to "",
@@ -366,6 +491,7 @@ fun BudgetScreen(
                     "Paytm" to "net.one97.paytm",
                     "BHIM" to "in.org.npci.upiapp"
                 )
+                val phoneHandles = listOf("@okaxis", "@ybl", "@paytm", "@ibl", "@axl", "@upi")
                 val categories = listOf("Food", "Transport", "Shopping", "Bills", "Other")
 
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -382,18 +508,47 @@ fun BudgetScreen(
                             }
                             Column {
                                 Text("Life Wallet", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
-                                Text("Pay via GPay, PhonePe, Paytm or Card — auto-recorded in Life OS", fontSize = 11.sp, color = tokens.textMuted)
+                                Text("Scan QR, enter Phone Number, or Card — auto-recorded in Life OS", fontSize = 11.sp, color = tokens.textMuted)
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("UPI App", "Debit / Credit Card").forEach { m ->
-                                val key = if (m == "UPI App") "UPI App" else "Card"
+                        if (state.recentPayees.isNotEmpty()) {
+                            Text("Quick Pay Recent", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                state.recentPayees.forEach { p ->
+                                    AssistChip(
+                                        onClick = {
+                                            haptics?.perform(HapticStyle.SELECTION, view)
+                                            recipientName = p.name
+                                            if (p.upiId.isNotBlank()) {
+                                                recipientUpi = p.upiId
+                                                payMethod = "UPI ID"
+                                            } else if (p.phoneNumber.isNotBlank()) {
+                                                recipientPhone = p.phoneNumber
+                                                payMethod = "Phone"
+                                            }
+                                            payCategory = p.defaultCategory
+                                            if (p.lastAmount > 0) amountStr = "%.0f".format(p.lastAmount)
+                                        },
+                                        label = { Text("${p.name} (₹${"%.0f".format(p.lastAmount)})", fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Scan QR", "Phone", "UPI ID", "Card").forEach { m ->
                                 FilterChip(
-                                    selected = payMethod == key,
+                                    selected = payMethod == m,
                                     onClick = {
                                         haptics?.perform(HapticStyle.SELECTION, view)
-                                        payMethod = key
+                                        payMethod = m
                                     },
                                     label = { Text(m, fontSize = 12.sp) }
                                 )
@@ -412,28 +567,153 @@ fun BudgetScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        if (payMethod == "UPI App") {
-                            OutlinedTextField(
-                                value = recipientUpi,
-                                onValueChange = { recipientUpi = it },
-                                label = { Text("Recipient UPI ID") },
-                                placeholder = { Text("merchant@okaxis") },
-                                leadingIcon = { Icon(Icons.Rounded.AlternateEmail, null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = recipientName,
-                                onValueChange = { recipientName = it },
-                                label = { Text("Recipient / Merchant Name") },
-                                placeholder = { Text("Swiggy, Cafe, Friend") },
-                                leadingIcon = { Icon(Icons.Rounded.Storefront, null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        when (payMethod) {
+                            "Scan QR" -> {
+                                OutlinedButton(
+                                    onClick = { launchQrScanner() },
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, tokens.accent),
+                                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                                ) {
+                                    Icon(Icons.Rounded.QrCodeScanner, null, tint = tokens.accent)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (recipientUpi.isBlank()) "Scan Merchant / Friend UPI QR" else "Rescan UPI QR",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tokens.accent
+                                    )
+                                }
+                                qrStatusMsg?.let { msg ->
+                                    Text(msg, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = tokens.success)
+                                }
+                                if (recipientUpi.isNotBlank()) {
+                                    OutlinedTextField(
+                                        value = recipientName,
+                                        onValueChange = { recipientName = it },
+                                        label = { Text("Merchant Name (from QR)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text("UPI ID: $recipientUpi", fontSize = 11.sp, color = tokens.textMuted)
+                                }
+                            }
 
+                            "Phone" -> {
+                                OutlinedTextField(
+                                    value = recipientPhone,
+                                    onValueChange = {
+                                        val digits = it.filter { ch -> ch.isDigit() }.take(10)
+                                        recipientPhone = digits
+                                    },
+                                    label = { Text("10-Digit Mobile Number") },
+                                    placeholder = { Text("9876543210") },
+                                    leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, null) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = recipientName,
+                                    onValueChange = { recipientName = it },
+                                    label = { Text("Recipient Name (optional)") },
+                                    placeholder = { Text("Friend / Shop Name") },
+                                    leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Phone UPI Handle (or open app directly below)", fontSize = 11.sp, color = tokens.textMuted)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    phoneHandles.forEach { handle ->
+                                        FilterChip(
+                                            selected = selectedPhoneHandle == handle,
+                                            onClick = {
+                                                haptics?.perform(HapticStyle.SELECTION, view)
+                                                selectedPhoneHandle = handle
+                                            },
+                                            label = { Text(handle, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            "UPI ID" -> {
+                                OutlinedTextField(
+                                    value = recipientUpi,
+                                    onValueChange = { recipientUpi = it },
+                                    label = { Text("Recipient UPI ID") },
+                                    placeholder = { Text("merchant@okaxis") },
+                                    leadingIcon = { Icon(Icons.Rounded.AlternateEmail, null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = recipientName,
+                                    onValueChange = { recipientName = it },
+                                    label = { Text("Recipient / Merchant Name") },
+                                    placeholder = { Text("Swiggy, Cafe, Friend") },
+                                    leadingIcon = { Icon(Icons.Rounded.Storefront, null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            else -> {
+                                OutlinedTextField(
+                                    value = recipientName,
+                                    onValueChange = { recipientName = it },
+                                    label = { Text("Merchant / Payee Name") },
+                                    placeholder = { Text("Amazon, Fuel Station") },
+                                    leadingIcon = { Icon(Icons.Rounded.CreditCard, null) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Saved Cards", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                                    TextButton(onClick = { showAddCardDialog = true }) {
+                                        Text("+ Add Card", fontSize = 12.sp, color = tokens.accent)
+                                    }
+                                }
+                                if (state.savedCards.isEmpty()) {
+                                    Text(
+                                        "No saved cards yet. Tap + Add Card to link your Debit/Credit card.",
+                                        fontSize = 12.sp,
+                                        color = tokens.textMuted
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        state.savedCards.forEach { card ->
+                                            FilterChip(
+                                                selected = selectedCardId == card.id,
+                                                onClick = {
+                                                    haptics?.perform(HapticStyle.SELECTION, view)
+                                                    selectedCardId = card.id
+                                                },
+                                                label = { Text("${card.cardName} ••${card.last4}", fontSize = 11.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (payMethod != "Card") {
                             Text("Choose UPI App", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -448,51 +728,6 @@ fun BudgetScreen(
                                         },
                                         label = { Text(pair.first, fontSize = 11.sp) }
                                     )
-                                }
-                            }
-                        } else {
-                            OutlinedTextField(
-                                value = recipientName,
-                                onValueChange = { recipientName = it },
-                                label = { Text("Merchant / Payee Name") },
-                                placeholder = { Text("Amazon, Fuel Station") },
-                                leadingIcon = { Icon(Icons.Rounded.CreditCard, null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Saved Cards", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
-                                TextButton(onClick = { showAddCardDialog = true }) {
-                                    Text("+ Add Card", fontSize = 12.sp, color = tokens.accent)
-                                }
-                            }
-                            if (state.savedCards.isEmpty()) {
-                                Text(
-                                    "No saved cards yet. Tap + Add Card to link your Debit/Credit card.",
-                                    fontSize = 12.sp,
-                                    color = tokens.textMuted
-                                )
-                            } else {
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    state.savedCards.forEach { card ->
-                                        FilterChip(
-                                            selected = selectedCardId == card.id,
-                                            onClick = {
-                                                haptics?.perform(HapticStyle.SELECTION, view)
-                                                selectedCardId = card.id
-                                            },
-                                            label = { Text("${card.cardName} ••${card.last4}", fontSize = 11.sp) }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -540,8 +775,8 @@ fun BudgetScreen(
                         )
 
                         LiquidGradientButton(
-                            text = if (payMethod == "UPI App") "Pay via ${selectedUpiApp.first} & Auto-Record" else "Pay & Log Card Expense",
-                            icon = if (payMethod == "UPI App") Icons.AutoMirrored.Rounded.SendToMobile else Icons.Rounded.CreditScore,
+                            text = if (payMethod != "Card") "Pay via ${selectedUpiApp.first} & Auto-Record" else "Pay & Log Card Expense",
+                            icon = if (payMethod != "Card") Icons.AutoMirrored.Rounded.SendToMobile else Icons.Rounded.CreditScore,
                             hapticStyle = HapticStyle.HEAVY,
                             onClick = {
                                 val amt = amountStr.toDoubleOrNull() ?: 0.0
@@ -549,17 +784,31 @@ fun BudgetScreen(
                                     haptics?.perform(HapticStyle.ERROR, view)
                                     return@LiquidGradientButton
                                 }
-                                if (payMethod == "UPI App") {
-                                    val cleanUpi = recipientUpi.trim()
-                                    if (cleanUpi.isBlank() || !cleanUpi.contains("@")) {
+                                if (payMethod != "Card") {
+                                    val resolvedUpi = when (payMethod) {
+                                        "Phone" -> if (recipientPhone.length == 10) "$recipientPhone$selectedPhoneHandle" else ""
+                                        else -> recipientUpi.trim()
+                                    }
+                                    if (payMethod == "Scan QR" && resolvedUpi.isBlank()) {
+                                        launchQrScanner()
+                                        return@LiquidGradientButton
+                                    }
+                                    if (payMethod == "Phone" && recipientPhone.length != 10) {
                                         haptics?.perform(HapticStyle.ERROR, view)
                                         return@LiquidGradientButton
                                     }
-                                    val pn = recipientName.trim().ifBlank { cleanUpi.substringBefore("@") }
+                                    if (payMethod == "UPI ID" && !resolvedUpi.contains("@")) {
+                                        haptics?.perform(HapticStyle.ERROR, view)
+                                        return@LiquidGradientButton
+                                    }
+
+                                    val pn = recipientName.trim().ifBlank {
+                                        if (recipientPhone.isNotBlank()) recipientPhone else resolvedUpi.substringBefore("@")
+                                    }
                                     val upiUri = Uri.Builder()
                                         .scheme("upi")
                                         .authority("pay")
-                                        .appendQueryParameter("pa", cleanUpi)
+                                        .appendQueryParameter("pa", resolvedUpi)
                                         .appendQueryParameter("pn", pn)
                                         .appendQueryParameter("am", "%.2f".format(amt))
                                         .appendQueryParameter("cu", "INR")
@@ -569,7 +818,8 @@ fun BudgetScreen(
                                     val pending = PendingUpiCheckout(
                                         amount = amt,
                                         recipientName = pn,
-                                        recipientUpi = cleanUpi,
+                                        recipientUpi = resolvedUpi,
+                                        recipientPhone = recipientPhone,
                                         upiAppLabel = selectedUpiApp.first,
                                         category = payCategory,
                                         walletId = selectedWalletId,
@@ -585,7 +835,6 @@ fun BudgetScreen(
                                     try {
                                         upiLauncher.launch(intent)
                                     } catch (_: Exception) {
-                                        // Target UPI app not installed; open system chooser or confirm sheet
                                         try {
                                             upiLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_VIEW, upiUri), "Pay with UPI"))
                                         } catch (_: Exception) {
@@ -603,6 +852,8 @@ fun BudgetScreen(
                                         payCategory,
                                         selectedWalletId,
                                         payTag,
+                                        "",
+                                        "",
                                         ""
                                     )
                                     amountStr = ""
@@ -611,6 +862,36 @@ fun BudgetScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        if (payMethod == "Phone" && selectedUpiApp.second.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val amt = amountStr.toDoubleOrNull() ?: 0.0
+                                    val pn = recipientName.ifBlank { recipientPhone.ifBlank { selectedUpiApp.first } }
+                                    val pending = PendingUpiCheckout(
+                                        amount = if (amt > 0) amt else 100.0,
+                                        recipientName = pn,
+                                        recipientUpi = "",
+                                        recipientPhone = recipientPhone,
+                                        upiAppLabel = selectedUpiApp.first,
+                                        category = payCategory,
+                                        walletId = selectedWalletId,
+                                        eventTag = payTag
+                                    )
+                                    val launchApp = context.packageManager.getLaunchIntentForPackage(selectedUpiApp.second)
+                                    if (launchApp != null) {
+                                        pendingUpiCheckout = pending
+                                        upiLauncher.launch(launchApp)
+                                    } else {
+                                        showConfirmUpiDialog = pending
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Open ${selectedUpiApp.first} App Directly (Pay by Phone) & Log", fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
 
@@ -1164,7 +1445,9 @@ fun BudgetScreen(
                             pending.category,
                             pending.walletId,
                             pending.eventTag,
-                            ""
+                            "",
+                            pending.recipientUpi,
+                            pending.recipientPhone
                         )
                         showConfirmUpiDialog = null
                     },

@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "2.2.1",
-  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.1-debug.apk",
-  "releaseNotes": "Life OS v2.2.1: Updated exact glossy LifeOS brand logo across launcher icon, splash screen, top bar, auth screen, and home widget."
+  "versionCode": 11,
+  "versionName": "2.2.2",
+  "apkUrl": "https://raw.githubusercontent.com/bombaymurtaza-53/lifeosapp53/main/releases/lifeos-v2.2.2-debug.apk",
+  "releaseNotes": "Life OS v2.2.2: Fixed bank/UPI/SMS payment auto-read, added QR Scanner & Phone Number pay to Life Wallet, fixed exact-alarm & voice reminders, added Life-Smart Shopping deal comparison, and updated the Life OS logo."
 }

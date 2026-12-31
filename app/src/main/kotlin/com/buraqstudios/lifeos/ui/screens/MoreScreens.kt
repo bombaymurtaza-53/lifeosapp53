@@ -27,6 +27,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.buraqstudios.lifeos.model.*
 import com.buraqstudios.lifeos.ui.theme.GlassCard
@@ -41,6 +47,7 @@ import java.time.YearMonth
 
 enum class MoreSubScreen(val title: String, val subtitle: String, val icon: ImageVector) {
     MENU("More", "All Life OS modules", Icons.Rounded.GridView),
+    SHOPPING("Smart Shopping", "Cheapest deals across Amazon, Flipkart, Myntra & Meesho", Icons.Rounded.LocalOffer),
     JOURNAL("Journal", "Your diary, photos and daily trackers", Icons.AutoMirrored.Rounded.MenuBook),
     PLUGINS("Plugins & Goals", "Daily, weekly, monthly & yearly goals + trackers", Icons.Rounded.Extension),
     TIMETABLE("Timetable", "Plan time blocks and reminders", Icons.Rounded.CalendarMonth),
@@ -54,6 +61,7 @@ enum class MoreSubScreen(val title: String, val subtitle: String, val icon: Imag
 fun MoreHubScreen(onSelectSubScreen: (MoreSubScreen) -> Unit) {
     val tokens = LocalLifeOsTokens.current
     val items = listOf(
+        MoreSubScreen.SHOPPING,
         MoreSubScreen.JOURNAL,
         MoreSubScreen.PLUGINS,
         MoreSubScreen.TIMETABLE,
@@ -546,10 +554,11 @@ fun PluginsScreen(
 @Composable
 fun TimetableScreen(
     state: LifeOsState,
-    onAddBlock: (String, String, String, String) -> Unit,
+    onAddBlock: (String, String, String, String, Int, Boolean) -> Unit,
     onToggleBlock: (String) -> Unit,
     onDeleteBlock: (String) -> Unit,
-    onCopyDay: (String, String) -> Unit
+    onCopyDay: (String, String) -> Unit,
+    onTestReminderVoice: () -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
     val today = LocalDate.now().toString()
@@ -557,6 +566,8 @@ fun TimetableScreen(
     var destDate by remember { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
     var time by remember { mutableStateOf("09:00") }
     var title by remember { mutableStateOf("") }
+    var remindMinutes by remember { mutableStateOf(5) }
+    var voiceAlert by remember { mutableStateOf(true) }
 
     val dayBlocks = state.timeBlocks.filter { it.date == selectedDate }
 
@@ -567,7 +578,21 @@ fun TimetableScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Timetable", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Timetable", style = MaterialTheme.typography.titleLarge, color = tokens.textPrimary)
+            OutlinedButton(
+                onClick = onTestReminderVoice,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Test Voice", fontSize = 12.sp)
+            }
+        }
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -597,15 +622,29 @@ fun TimetableScreen(
                     )
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Activity / Task") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+                Text("Reminder lead time", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "On time", 5 to "5m early", 10 to "10m early", 15 to "15m early").forEach { (mins, label) ->
+                        FilterChip(
+                            selected = remindMinutes == mins,
+                            onClick = { remindMinutes = mins },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = voiceAlert, onCheckedChange = { voiceAlert = it })
+                    Text("Speak voice announcement when block is due", fontSize = 12.sp, color = tokens.textPrimary)
+                }
                 Button(
                     onClick = {
-                        onAddBlock(selectedDate, time, title, "General")
+                        onAddBlock(selectedDate, time, title, "General", remindMinutes, voiceAlert)
                         title = ""
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("+ Add Time Block") }
+                ) { Text("+ Add Time Block & Schedule Alert") }
             }
         }
 
@@ -868,11 +907,13 @@ fun ProfileSettingsScreen(
     onSetPasskeyPin: (String, Boolean) -> Unit = { _, _ -> },
     onDisablePasskeyLock: () -> Unit = {},
     onToggleBiometricUnlock: (Boolean) -> Unit = {},
-    onToggleHaptics: (Boolean) -> Unit = {}
+    onToggleHaptics: (Boolean) -> Unit = {},
+    onTestReminderVoice: () -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
     val haptics = LocalLifeOsHaptics.current
     val view = LocalView.current
+    val context = LocalContext.current
 
     var upiId by remember(state.profile.upiId) { mutableStateOf(state.profile.upiId) }
     var payeeName by remember(state.profile.payeeName) { mutableStateOf(state.profile.payeeName) }
@@ -1053,8 +1094,8 @@ fun ProfileSettingsScreen(
 
         // Reminders
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Reminders", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Reminders & Voice Alerts", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = state.profile.browserReminders, onCheckedChange = { onToggleReminders(it, null) })
                     Text("Show notifications for due reminders", fontSize = 13.sp, color = tokens.textPrimary)
@@ -1066,6 +1107,37 @@ fun ProfileSettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = state.profile.alwaysVoiceOutput, onCheckedChange = onToggleAlwaysVoice)
                     Text("Always-on voice output for reminders & alerts", fontSize = 13.sp, color = tokens.textPrimary)
+                }
+                Button(
+                    onClick = onTestReminderVoice,
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Test App & Voice Notification", fontSize = 12.sp)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val alarmMgr = context.getSystemService(AlarmManager::class.java)
+                    val canExact = alarmMgr?.canScheduleExactAlarms() == true
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                context.startActivity(intent)
+                            } catch (_: Exception) {}
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (canExact) "Exact Alarms Active ✓ (Tap to review)" else "Allow Exact Alarms for On-Time Reminders",
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }

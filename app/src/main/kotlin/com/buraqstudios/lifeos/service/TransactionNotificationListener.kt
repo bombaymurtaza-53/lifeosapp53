@@ -1,13 +1,12 @@
 package com.buraqstudios.lifeos.service
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationCompat
 import com.buraqstudios.lifeos.data.LifeOsRepository
 import com.buraqstudios.lifeos.model.TransactionItem
 import com.buraqstudios.lifeos.model.TransactionType
@@ -50,28 +49,58 @@ object UpiNotificationScanner {
         "com.bharatpe.app" to "BharatPe",
         "com.mobikwik_new" to "MobiKwik",
         "com.myairtelapp" to "Airtel Thanks",
-        "money.super.payments" to "Super.money"
+        "money.super.payments" to "Super.money",
+        "com.slice" to "Slice",
+        "com.fampay.in" to "FamPay",
+        "com.freecharge.android" to "Freecharge",
+        "com.naviapp" to "Navi UPI",
+        "com.snapwork.hdfc" to "HDFC Bank",
+        "com.hdfc.retail.netbanking" to "HDFC Bank",
+        "com.csam.icici.bank.imobile" to "ICICI iMobile",
+        "com.sbi.lotusintouch" to "SBI YONO",
+        "com.axis.mobile" to "Axis Mobile",
+        "com.msf.kbank.mobile" to "Kotak Bank",
+        "com.google.android.apps.messaging" to "Messages SMS",
+        "com.samsung.android.messaging" to "Samsung Messages",
+        "com.android.mms" to "SMS",
+        "com.oneplus.mms" to "SMS",
+        "com.truecaller" to "Truecaller SMS"
+    )
+
+    private val SMS_PACKAGES = setOf(
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.android.mms",
+        "com.oneplus.mms",
+        "com.truecaller"
     )
 
     private val AMOUNT_REGEX = Regex("""(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
-    private val UPI_REF_REGEX = Regex("""(?:utr|upi\s*ref(?:\s*no)?|ref(?:\s*no)?|txn\s*id|transaction\s*id)[\s:.-]*([A-Za-z0-9]{8,24})""", RegexOption.IGNORE_CASE)
+    private val UPI_REF_REGEX = Regex("""(?:utr|upi\s*ref(?:\s*no)?|ref(?:\s*no)?|txn\s*id|transaction\s*id)[\s:.-]*([A-Za-z0-9]{6,24})""", RegexOption.IGNORE_CASE)
 
-    private val REJECT_KEYWORDS = listOf(
-        "otp", "one time password", "mpin", "pin ", "verification code",
+    private val HARD_REJECT_KEYWORDS = listOf(
+        "otp", "one time password", "mpin", "pin is", "verification code",
         "failed", "declined", "unsuccessful", "cancelled", "canceled", "could not",
-        "pending", "processing", "initiated", "awaiting", "in progress",
-        "requested", "collect request", "approve", "pay now", "reminder", "due", "overdue",
-        "cashback", "offer", "reward", "scratch card", "win ", "discount", "promo", "voucher",
-        "available balance", "avl bal", "account balance", "credit card", "statement", "summary"
+        "pending", "processing", "awaiting", "in progress",
+        "requested", "collect request", "tap to approve", "approve payment", "pay now",
+        "due soon", "overdue",
+        "cashback", "offer", "reward", "scratch card", "win ", "discount", "promo", "voucher"
     )
 
     private val SENT_CONFIRM_KEYWORDS = listOf(
-        "paid", "sent", "debited", "payment successful", "transferred", "completed payment"
+        "paid", "sent", "debited", "spent", "deducted", "withdrawn",
+        "payment successful", "transferred", "completed payment", "payment of", "txn of"
     )
 
     private val RECEIVED_CONFIRM_KEYWORDS = listOf(
         "received", "credited", "refunded", "refund successful", "reversal", "money received"
     )
+
+    fun isNotificationAccessEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+        val cn = ComponentName(context, TransactionNotificationListener::class.java).flattenToString()
+        return enabled.contains(cn) || enabled.contains(context.packageName)
+    }
 
     fun scan(
         packageName: String,
@@ -81,7 +110,7 @@ object UpiNotificationScanner {
         timestampMillis: Long = System.currentTimeMillis()
     ): UpiScanResult {
         val appName = RECOGNIZED_UPI_APPS[packageName]
-            ?: return UpiScanResult.Rejected(packageName, "Unrecognized non-UPI application")
+            ?: return UpiScanResult.Rejected(packageName, "Unrecognized non-UPI/non-Bank application")
 
         val combined = "$title $text $bigText".trim()
         if (combined.isBlank()) {
@@ -95,10 +124,19 @@ object UpiNotificationScanner {
             return UpiScanResult.Rejected(appName, "WhatsApp chat message (not a UPI payment)")
         }
 
-        // Strict rejection filter
-        val matchedReject = REJECT_KEYWORDS.firstOrNull { lower.contains(it) }
+        // SMS apps must look like a bank/UPI transaction alert
+        if (SMS_PACKAGES.contains(packageName)) {
+            val looksFinancial = listOf("upi", "a/c", "acct", "debited", "credited", "spent", "paid", "vpa", "utr")
+                .any { lower.contains(it) }
+            if (!looksFinancial) {
+                return UpiScanResult.Rejected(appName, "Regular SMS (not a bank/UPI alert)")
+            }
+        }
+
+        // Strict rejection filter for OTPs, promos, failed, and collect requests
+        val matchedReject = HARD_REJECT_KEYWORDS.firstOrNull { lower.contains(it) }
         if (matchedReject != null) {
-            return UpiScanResult.Rejected(appName, "Rejected non-completed/promotional/OTP alert ($matchedReject)")
+            return UpiScanResult.Rejected(appName, "Rejected non-completed/OTP/promo alert ($matchedReject)")
         }
 
         // Must have explicit INR amount > 0
@@ -109,11 +147,16 @@ object UpiNotificationScanner {
             return UpiScanResult.Rejected(appName, "Invalid or zero amount")
         }
 
-        // Must establish unambiguous direction
-        val isSent = SENT_CONFIRM_KEYWORDS.any { lower.contains(it) }
-        val isReceived = RECEIVED_CONFIRM_KEYWORDS.any { lower.contains(it) }
-        if (isSent == isReceived) {
-            return UpiScanResult.Rejected(appName, "Ambiguous transaction direction or unconfirmed status")
+        // Direction detection (note: "credited" must not be confused with "credit card")
+        val cleanedForDirection = lower.replace("credit card", "")
+        val isSent = SENT_CONFIRM_KEYWORDS.any { cleanedForDirection.contains(it) }
+        val isReceived = RECEIVED_CONFIRM_KEYWORDS.any { cleanedForDirection.contains(it) }
+
+        if (!isSent && !isReceived) {
+            return UpiScanResult.Rejected(appName, "Balance-only or unconfirmed notification")
+        }
+        if (isSent && isReceived) {
+            return UpiScanResult.Rejected(appName, "Ambiguous transaction direction")
         }
 
         val type = if (isReceived) TransactionType.INCOME else TransactionType.EXPENSE
@@ -121,7 +164,7 @@ object UpiNotificationScanner {
         val counterparty = extractCounterparty(combined)
         val category = guessCategory(lower, counterparty.lowercase())
 
-        val timeBucket = timestampMillis / 120_000L // 2-minute deduplication window
+        val timeBucket = timestampMillis / 120_000L
         val fingerprint = if (txnId.isNotBlank()) {
             "REF:${txnId.uppercase()}"
         } else {
@@ -142,7 +185,10 @@ object UpiNotificationScanner {
     }
 
     private fun extractCounterparty(combined: String): String {
-        val match = Regex("""(?:to|from|at)\s+([A-Za-z0-9 &._-]{2,28})(?:\s+(?:via|on|ref|utr|upi|using|for|$))""", RegexOption.IGNORE_CASE).find(combined)
+        val match = Regex(
+            """(?:to|from|at)\s+([A-Za-z0-9 &._-]{2,28})(?:\s+(?:via|on|ref|utr|upi|using|for|avl|$))""",
+            RegexOption.IGNORE_CASE
+        ).find(combined)
         return match?.groupValues?.get(1)?.trim().orEmpty()
     }
 
@@ -151,7 +197,7 @@ object UpiNotificationScanner {
         return when {
             listOf("swiggy", "zomato", "food", "cafe", "restaurant", "tea", "coffee", "wada", "vada", "snack", "bakery").any { hay.contains(it) } -> "Food"
             listOf("uber", "ola", "rapido", "metro", "petrol", "fuel", "irctc", "flight").any { hay.contains(it) } -> "Transport"
-            listOf("amazon", "flipkart", "myntra", "mart", "store", "shop", "supermarket").any { hay.contains(it) } -> "Shopping"
+            listOf("amazon", "flipkart", "myntra", "meesho", "mart", "store", "shop", "supermarket").any { hay.contains(it) } -> "Shopping"
             listOf("jio", "airtel", "electricity", "bill", "recharge", "wifi", "broadband").any { hay.contains(it) } -> "Bills"
             else -> "Other"
         }
@@ -162,6 +208,14 @@ class TransactionNotificationListener : NotificationListenerService() {
 
     companion object {
         const val ACTION_AUTO_TX_ADDED = "com.buraqstudios.lifeos.AUTO_TX_ADDED"
+
+        fun isNotificationAccessEnabled(context: android.content.Context): Boolean {
+            val enabled = android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            ).orEmpty()
+            return enabled.contains(context.packageName)
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -176,10 +230,10 @@ class TransactionNotificationListener : NotificationListenerService() {
 
         val repo = LifeOsRepository(applicationContext)
         val state = repo.loadState()
-        if (!state.profile.autoReadNotifications) return
+        if (!state.isLoggedIn || !state.profile.autoReadNotifications) return
 
         val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-        val snippet = "$title $text".trim().take(80)
+        val snippet = "$title $text".trim().take(90)
 
         when (val result = UpiNotificationScanner.scan(pkg, title, text, bigText, sbn.postTime)) {
             is UpiScanResult.Rejected -> {
@@ -193,6 +247,7 @@ class TransactionNotificationListener : NotificationListenerService() {
                     rawSnippet = snippet
                 )
                 repo.saveState(state.copy(upiAuditLog = (listOf(audit) + state.upiAuditLog).take(50)))
+                sendBroadcast(Intent(ACTION_AUTO_TX_ADDED).setPackage(packageName))
             }
 
             is UpiScanResult.Accepted -> {
@@ -209,6 +264,7 @@ class TransactionNotificationListener : NotificationListenerService() {
                         rawSnippet = snippet
                     )
                     repo.saveState(state.copy(upiAuditLog = (listOf(dupAudit) + state.upiAuditLog).take(50)))
+                    sendBroadcast(Intent(ACTION_AUTO_TX_ADDED).setPackage(packageName))
                     return
                 }
 

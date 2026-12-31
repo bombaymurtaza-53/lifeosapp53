@@ -41,7 +41,8 @@ fun HomeScreen(
     onOpenJournal: () -> Unit,
     onOpenBudget: () -> Unit,
     onOpenAssistant: () -> Unit,
-    onOpenGoals: () -> Unit = {}
+    onOpenGoals: () -> Unit = {},
+    onOpenShopping: () -> Unit = {}
 ) {
     val tokens = LocalLifeOsTokens.current
     val todayDate = LocalDate.now()
@@ -314,6 +315,29 @@ fun HomeScreen(
                     Text(topGoal.title, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = tokens.textPrimary)
                     GradientProgressBar(progress = ratio, height = 6.dp)
                 }
+            }
+        }
+
+        // LIFE-SMART SHOPPING
+        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenShopping) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    IconBadge(Icons.Rounded.LocalOffer, size = 40.dp, iconSize = 20.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Life-Smart Shopping", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                        Text(
+                            "Compare Amazon, Flipkart, Myntra & Meesho to grab the cheapest deal.",
+                            fontSize = 12.sp,
+                            color = tokens.textMuted
+                        )
+                    }
+                }
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = tokens.accent, modifier = Modifier.size(18.dp))
             }
         }
 

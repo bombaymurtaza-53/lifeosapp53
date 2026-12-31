@@ -9,7 +9,7 @@ import java.util.UUID
 
 class LifeOsRepository(private val context: Context) {
 
-    val db = LifeOsDatabaseHelper(context)
+    val db = LifeOsDatabaseHelper.getInstance(context)
 
     private val json = Json {
         ignoreUnknownKeys = true

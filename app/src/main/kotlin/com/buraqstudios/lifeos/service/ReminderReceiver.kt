@@ -1,16 +1,17 @@
 package com.buraqstudios.lifeos.service
 
 import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import androidx.core.app.NotificationCompat
 import com.buraqstudios.lifeos.MainActivity
 import com.buraqstudios.lifeos.data.LifeOsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +26,6 @@ import java.util.Locale
 class ReminderReceiver : BroadcastReceiver() {
 
     companion object {
-        const val CHANNEL_ID = "lifeos_reminders"
         const val EXTRA_TITLE = "title"
         const val EXTRA_VOICE_TEXT = "voice_text"
         const val EXTRA_EMAIL = "email"
@@ -33,6 +33,7 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_REMIND_EMAIL = "remind_email"
         const val EXTRA_REMIND_WA = "remind_wa"
         const val EXTRA_WA_NUMBER = "wa_number"
+        const val EXTRA_IS_PAYMENT = "is_payment"
 
         fun scheduleReminder(
             context: Context,
@@ -44,8 +45,10 @@ class ReminderReceiver : BroadcastReceiver() {
             smtpUrl: String,
             remindEmail: Boolean,
             remindWhatsapp: Boolean,
-            waNumber: String
+            waNumber: String,
+            isPayment: Boolean = false
         ) {
+            val safeTrigger = maxOf(triggerAtMillis, System.currentTimeMillis() + 1500L)
             val alarmMgr = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, ReminderReceiver::class.java).apply {
                 putExtra(EXTRA_TITLE, title)
@@ -55,6 +58,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_REMIND_EMAIL, remindEmail)
                 putExtra(EXTRA_REMIND_WA, remindWhatsapp)
                 putExtra(EXTRA_WA_NUMBER, waNumber)
+                putExtra(EXTRA_IS_PAYMENT, isPayment)
             }
             val pi = PendingIntent.getBroadcast(
                 context,
@@ -63,42 +67,30 @@ class ReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmMgr.canScheduleExactAlarms()) {
-                    alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-                } else {
-                    alarmMgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-                }
-            } catch (_: SecurityException) {
-                alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            }
-        }
-
-        fun showNotification(context: Context, title: String, body: String) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channel = NotificationChannel(CHANNEL_ID, "Life OS Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                enableVibration(true)
-            }
-            nm.createNotificationChannel(channel)
-
-            val tapIntent = PendingIntent.getActivity(
+            val showIntent = PendingIntent.getActivity(
                 context,
-                0,
+                requestCode,
                 Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setAutoCancel(true)
-                .setContentIntent(tapIntent)
-                .build()
-
-            nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (alarmMgr.canScheduleExactAlarms()) {
+                        alarmMgr.setAlarmClock(AlarmManager.AlarmClockInfo(safeTrigger, showIntent), pi)
+                    } else {
+                        alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pi)
+                    }
+                } else {
+                    alarmMgr.setAlarmClock(AlarmManager.AlarmClockInfo(safeTrigger, showIntent), pi)
+                }
+            } catch (_: SecurityException) {
+                try {
+                    alarmMgr.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pi)
+                } catch (_: SecurityException) {
+                    alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTrigger, pi)
+                }
+            }
         }
     }
 
@@ -110,12 +102,38 @@ class ReminderReceiver : BroadcastReceiver() {
         val remindEmail = intent.getBooleanExtra(EXTRA_REMIND_EMAIL, false)
         val remindWa = intent.getBooleanExtra(EXTRA_REMIND_WA, false)
         val waNumber = intent.getStringExtra(EXTRA_WA_NUMBER).orEmpty()
+        val isPayment = intent.getBooleanExtra(EXTRA_IS_PAYMENT, false)
 
         val state = LifeOsRepository(context.applicationContext).loadState()
         val shouldSpeak = voiceText.isNotBlank() || state.profile.alwaysVoiceOutput
-        val textToSpeak = voiceText.ifBlank { "Reminder: $title" }
+        val textToSpeak = voiceText.ifBlank {
+            if (isPayment) "Payment reminder: $title" else "Reminder: $title"
+        }
 
-        showNotification(context, title, textToSpeak)
+        if (isPayment) {
+            LifeOsNotificationManager.showPaymentNotification(
+                context = context,
+                title = title,
+                body = textToSpeak,
+                speakVoice = false
+            )
+        } else {
+            LifeOsNotificationManager.showReminderNotification(
+                context = context,
+                title = title,
+                body = textToSpeak,
+                speakVoice = false
+            )
+        }
+
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val wakeLock = try {
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lifeos:reminder_wake").apply {
+                acquire(16_000L)
+            }
+        } catch (_: Exception) {
+            null
+        }
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -127,7 +145,7 @@ class ReminderReceiver : BroadcastReceiver() {
                             JSONObject().apply {
                                 put("to_email", email)
                                 put("subject", "Life OS Reminder: $title")
-                                put("body", "Reminder for your task: $title\n\n$textToSpeak")
+                                put("body", "Reminder for: $title\n\n$textToSpeak")
                             }
                         )
                     }
@@ -143,30 +161,56 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
 
                 if (shouldSpeak) {
-                    speakAndAwait(context.applicationContext, textToSpeak)
+                    speakAndAwaitOnMain(context.applicationContext, textToSpeak)
                 }
             } catch (_: Exception) {
             } finally {
+                try {
+                    if (wakeLock?.isHeld == true) wakeLock.release()
+                } catch (_: Exception) {
+                }
                 pendingResult.finish()
             }
         }
     }
 
-    private suspend fun speakAndAwait(appContext: Context, text: String) {
+    private suspend fun speakAndAwaitOnMain(appContext: Context, rawText: String) {
+        val clean = rawText
+            .replace("•", ". ")
+            .replace("\n", ". ")
+            .replace("₹", " rupees ")
+            .trim()
+            .take(260)
+        if (clean.isBlank()) return
+
         var done = false
         var tts: TextToSpeech? = null
-        tts = TextToSpeech(appContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.getDefault()
-                tts?.setSpeechRate(0.86f)
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
-                    override fun onDone(utteranceId: String?) { done = true }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { done = true }
-                })
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reminder")
-            } else {
+        val mainHandler = Handler(Looper.getMainLooper())
+        mainHandler.post {
+            try {
+                tts = TextToSpeech(appContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val engine = tts
+                        engine?.language = Locale.getDefault()
+                        engine?.setSpeechRate(0.90f)
+                        engine?.setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build()
+                        )
+                        engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) { done = true }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) { done = true }
+                        })
+                        engine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "lifeos_reminder")
+                    } else {
+                        done = true
+                    }
+                }
+            } catch (_: Exception) {
                 done = true
             }
         }
@@ -175,7 +219,13 @@ class ReminderReceiver : BroadcastReceiver() {
             delay(200)
             waited += 200
         }
-        tts.shutdown()
+        mainHandler.post {
+            try {
+                tts?.stop()
+                tts?.shutdown()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun postJson(endpoint: String, payload: JSONObject) {

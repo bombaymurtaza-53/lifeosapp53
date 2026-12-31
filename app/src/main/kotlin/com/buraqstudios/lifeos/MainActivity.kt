@@ -144,6 +144,15 @@ class MainActivity : FragmentActivity() {
                         notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+                    TransactionNotificationListener.isNotificationAccessEnabled(this@MainActivity)
+                ) {
+                    try {
+                        android.service.notification.NotificationListenerService.requestRebind(
+                            android.content.ComponentName(this@MainActivity, TransactionNotificationListener::class.java)
+                        )
+                    } catch (_: Exception) {}
+                }
             }
 
             val openNotificationAccess: () -> Unit = {
@@ -245,6 +254,10 @@ class MainActivity : FragmentActivity() {
                                             onOpenGoals = {
                                                 currentTab = BottomTab.MORE
                                                 moreSubScreen = MoreSubScreen.PLUGINS
+                                            },
+                                            onOpenShopping = {
+                                                currentTab = BottomTab.MORE
+                                                moreSubScreen = MoreSubScreen.SHOPPING
                                             }
                                         )
 
@@ -291,6 +304,21 @@ class MainActivity : FragmentActivity() {
 
                                         BottomTab.MORE -> when (moreSubScreen) {
                                             MoreSubScreen.MENU -> MoreHubScreen(onSelectSubScreen = { moreSubScreen = it })
+                                            MoreSubScreen.SHOPPING -> SmartShoppingScreen(
+                                                state = state,
+                                                onUpdateAffiliateTags = vm::updateAffiliateTags,
+                                                onLogPurchaseIntent = { amt, desc, cat ->
+                                                    vm.addTransaction(
+                                                        amt,
+                                                        com.buraqstudios.lifeos.model.TransactionType.EXPENSE,
+                                                        java.time.LocalDate.now().toString(),
+                                                        cat,
+                                                        desc,
+                                                        state.wallets.firstOrNull()?.id.orEmpty(),
+                                                        "#smartshop"
+                                                    )
+                                                }
+                                            )
                                             MoreSubScreen.JOURNAL -> JournalScreen(
                                                 state = state,
                                                 onSaveJournal = vm::saveJournalEntry,
@@ -314,7 +342,8 @@ class MainActivity : FragmentActivity() {
                                                 onAddBlock = vm::addTimeBlock,
                                                 onToggleBlock = vm::toggleTimeBlockDone,
                                                 onDeleteBlock = vm::deleteTimeBlock,
-                                                onCopyDay = vm::copyTimetableDay
+                                                onCopyDay = vm::copyTimetableDay,
+                                                onTestReminderVoice = vm::testReminderAndVoiceNow
                                             )
                                             MoreSubScreen.HEALTH -> HealthScreen(
                                                 state = state,
@@ -354,7 +383,8 @@ class MainActivity : FragmentActivity() {
                                                 onSetPasskeyPin = vm::setPasskeyPin,
                                                 onDisablePasskeyLock = vm::disablePasskeyLock,
                                                 onToggleBiometricUnlock = vm::toggleBiometricUnlock,
-                                                onToggleHaptics = vm::toggleHaptics
+                                                onToggleHaptics = vm::toggleHaptics,
+                                                onTestReminderVoice = vm::testReminderAndVoiceNow
                                             )
                                         }
                                     }

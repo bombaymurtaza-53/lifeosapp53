@@ -27,12 +27,16 @@ sealed class OtpRequestResult {
     data class Error(val message: String) : OtpRequestResult()
 }
 
-class LifeOsDatabaseHelper(context: Context) : SQLiteOpenHelper(
+class LifeOsDatabaseHelper private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     DB_NAME,
     null,
     DB_VERSION
 ) {
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
+
     companion object {
         private const val DB_NAME = "lifeos_multiuser.db"
         private const val DB_VERSION = 1
@@ -41,6 +45,15 @@ class LifeOsDatabaseHelper(context: Context) : SQLiteOpenHelper(
         private const val TABLE_OTP = "otp_codes"
         private const val TABLE_STATES = "user_states"
         private const val TABLE_SESSION = "active_session"
+
+        @Volatile
+        private var INSTANCE: LifeOsDatabaseHelper? = null
+
+        fun getInstance(context: Context): LifeOsDatabaseHelper {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: LifeOsDatabaseHelper(context.applicationContext).also { INSTANCE = it }
+            }
+        }
 
         fun isValidEmail(email: String): Boolean {
             return email.contains("@") && email.contains(".") && email.length >= 5

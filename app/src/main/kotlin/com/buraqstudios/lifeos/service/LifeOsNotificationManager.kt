@@ -5,12 +5,16 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import com.buraqstudios.lifeos.MainActivity
+import com.buraqstudios.lifeos.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -19,9 +23,9 @@ import java.util.Locale
 
 object LifeOsNotificationManager {
 
-    const val CHANNEL_REMINDERS = "lifeos_reminders"
-    const val CHANNEL_PAYMENTS = "lifeos_payments"
-    const val CHANNEL_SECURITY = "lifeos_security"
+    const val CHANNEL_REMINDERS = "lifeos_reminders_v2"
+    const val CHANNEL_PAYMENTS = "lifeos_payments_v2"
+    const val CHANNEL_SECURITY = "lifeos_security_v2"
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -33,23 +37,23 @@ object LifeOsNotificationManager {
 
         val reminders = NotificationChannel(
             CHANNEL_REMINDERS,
-            "Tasks & Goal Reminders",
+            "Tasks, Timetable & Goal Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Task, timetable, and goal reminders with voice alerts"
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 160, 80, 160)
+            vibrationPattern = longArrayOf(0, 180, 90, 180)
             setSound(soundUri, audioAttrs)
         }
 
         val payments = NotificationChannel(
             CHANNEL_PAYMENTS,
-            "Life Wallet & UPI Payments",
+            "Life Wallet & Payment Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Instant payment confirmations and auto-recorded UPI alerts"
+            description = "Payment confirmations, borrow/lend reminders, and auto-recorded UPI alerts"
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 120, 60, 200)
+            vibrationPattern = longArrayOf(0, 140, 70, 220)
             setSound(soundUri, audioAttrs)
         }
 
@@ -60,6 +64,7 @@ object LifeOsNotificationManager {
         ).apply {
             description = "Password reset 6-digit OTP and passkey security alerts"
             enableVibration(true)
+            setSound(soundUri, audioAttrs)
         }
 
         nm.createNotificationChannels(listOf(reminders, payments, security))
@@ -126,27 +131,38 @@ object LifeOsNotificationManager {
     ) {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notifId = (System.currentTimeMillis() % 100000).toInt()
         val tapIntent = PendingIntent.getActivity(
             context,
-            0,
+            notifId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val notif = NotificationCompat.Builder(context, channelId)
+        val largeBitmap = try {
+            BitmapFactory.decodeResource(context.resources, R.drawable.lifeos_brand_icon_tight)
+        } catch (_: Exception) {
+            null
+        }
+
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(smallIcon)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(tapIntent)
-            .build()
 
-        nm.notify((System.currentTimeMillis() % 100000).toInt(), notif)
+        if (largeBitmap != null) {
+            builder.setLargeIcon(largeBitmap)
+        }
+
+        nm.notify(notifId, builder.build())
     }
 
     fun speakAsync(appContext: Context, rawText: String) {
@@ -158,34 +174,47 @@ object LifeOsNotificationManager {
             .take(260)
         if (clean.isBlank()) return
 
-        CoroutineScope(Dispatchers.IO).launch {
+        val mainHandler = Handler(Looper.getMainLooper())
+        CoroutineScope(Dispatchers.Default).launch {
             var done = false
             var tts: TextToSpeech? = null
-            try {
-                tts = TextToSpeech(appContext) { status ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        tts?.language = Locale.getDefault()
-                        tts?.setSpeechRate(0.92f)
-                        tts?.setPitch(1.0f)
-                        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {}
-                            override fun onDone(utteranceId: String?) { done = true }
-                            @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) { done = true }
-                        })
-                        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "lifeos_voice_alert")
-                    } else {
-                        done = true
-                    }
-                }
-                var waited = 0
-                while (!done && waited < 10000) {
-                    delay(150)
-                    waited += 150
-                }
-            } catch (_: Exception) {
-            } finally {
+            mainHandler.post {
                 try {
+                    tts = TextToSpeech(appContext) { status ->
+                        if (status == TextToSpeech.SUCCESS) {
+                            val engine = tts
+                            engine?.language = Locale.getDefault()
+                            engine?.setSpeechRate(0.92f)
+                            engine?.setPitch(1.0f)
+                            engine?.setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                            engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                override fun onStart(utteranceId: String?) {}
+                                override fun onDone(utteranceId: String?) { done = true }
+                                @Deprecated("Deprecated in Java")
+                                override fun onError(utteranceId: String?) { done = true }
+                            })
+                            engine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "lifeos_voice_alert")
+                        } else {
+                            done = true
+                        }
+                    }
+                } catch (_: Exception) {
+                    done = true
+                }
+            }
+            var waited = 0
+            while (!done && waited < 12000) {
+                delay(150)
+                waited += 150
+            }
+            mainHandler.post {
+                try {
+                    tts?.stop()
                     tts?.shutdown()
                 } catch (_: Exception) {
                 }

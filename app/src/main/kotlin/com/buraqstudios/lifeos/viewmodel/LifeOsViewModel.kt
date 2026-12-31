@@ -380,8 +380,9 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun scheduleTaskToTimetable(task: TaskItem, time: String = "09:00", date: String = LocalDate.now().toString()) {
+        val blockId = UUID.randomUUID().toString()
         val block = TimeBlockItem(
-            id = UUID.randomUUID().toString(),
+            id = blockId,
             date = date,
             time = time,
             title = task.title,
@@ -389,11 +390,12 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         )
         updateAndSave { s ->
             s.copy(
-                tasks = s.tasks.map { if (it.id == task.id) it.copy(inTimetable = true) else it },
-                timeBlocks = s.timeBlocks + block
+                tasks = s.tasks.map { if (it.id == task.id) it.copy(inTimetable = true, scheduledTime = "$date $time") else it },
+                timeBlocks = (s.timeBlocks + block).sortedBy { it.time }
             )
         }
-        showToast("Added \"${task.title}\" to Timetable.")
+        scheduleBlockAlarm(blockId, date, time, task.title, remindMinutesBefore = 5, voiceAlert = true)
+        showToast("Added \"${task.title}\" to Timetable with reminder at $time.")
     }
 
     fun resetTasks() {
@@ -449,16 +451,41 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addBorrowLend(isLent: Boolean, personName: String, amount: Double, dueDate: String, email: String) {
         if (personName.isBlank() || amount <= 0) return
+        val id = UUID.randomUUID().toString()
         val item = BorrowLendItem(
-            id = UUID.randomUUID().toString(),
+            id = id,
             isLent = isLent,
             personName = personName.trim(),
             amount = amount,
-            dueDate = dueDate,
+            dueDate = dueDate.trim(),
             email = email.trim(),
             isPaid = false
         )
         updateAndSave { it.copy(borrowLends = listOf(item) + it.borrowLends) }
+
+        if (dueDate.isNotBlank()) {
+            try {
+                val parsedDate = LocalDate.parse(dueDate.trim())
+                val triggerDt = java.time.LocalDateTime.of(parsedDate, java.time.LocalTime.of(9, 0))
+                val triggerMs = triggerDt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val s = _state.value
+                val roleWord = if (isLent) "to collect from" else "to pay"
+                ReminderReceiver.scheduleReminder(
+                    context = getApplication(),
+                    requestCode = id.hashCode(),
+                    triggerAtMillis = triggerMs,
+                    title = "Payment Reminder: ₹${"%.0f".format(amount)}",
+                    voiceText = "Payment reminder: ₹${"%.0f".format(amount)} $roleWord ${personName.trim()}",
+                    email = email.ifBlank { s.profile.email },
+                    smtpUrl = s.profile.smtpServerUrl,
+                    remindEmail = false,
+                    remindWhatsapp = false,
+                    waNumber = s.profile.whatsappNumber,
+                    isPayment = true
+                )
+            } catch (_: Exception) {
+            }
+        }
         showToast("Borrow & Lend record saved.")
     }
 
@@ -500,11 +527,61 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     // Timetable
-    fun addTimeBlock(date: String, time: String, title: String, category: String) {
+    fun addTimeBlock(
+        date: String,
+        time: String,
+        title: String,
+        category: String,
+        remindMinutesBefore: Int = 5,
+        voiceAlert: Boolean = true
+    ) {
         if (title.isBlank()) return
-        val block = TimeBlockItem(UUID.randomUUID().toString(), date, time, title.trim(), category, false)
+        val id = UUID.randomUUID().toString()
+        val cleanTitle = title.trim()
+        val cleanTime = time.trim()
+        val block = TimeBlockItem(id, date, cleanTime, cleanTitle, category, false)
         updateAndSave { it.copy(timeBlocks = (it.timeBlocks + block).sortedBy { b -> b.time }) }
-        showToast("Time block added.")
+
+        val scheduled = scheduleBlockAlarm(id, date, cleanTime, cleanTitle, remindMinutesBefore, voiceAlert)
+        showToast(if (scheduled) "Time block added with reminder ($cleanTime)." else "Time block added.")
+    }
+
+    private fun scheduleBlockAlarm(
+        blockId: String,
+        date: String,
+        time: String,
+        title: String,
+        remindMinutesBefore: Int,
+        voiceAlert: Boolean
+    ): Boolean {
+        return try {
+            val d = LocalDate.parse(date.trim())
+            val t = java.time.LocalTime.parse(time.trim())
+            val dt = java.time.LocalDateTime.of(d, t).minusMinutes(remindMinutesBefore.toLong().coerceAtLeast(0))
+            val triggerMs = dt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            if (triggerMs <= System.currentTimeMillis() - 60_000L) return false
+            val s = _state.value
+            val voice = if (voiceAlert || s.profile.alwaysVoiceOutput) {
+                if (remindMinutesBefore > 0) "Timetable reminder in $remindMinutesBefore minutes: $title"
+                else "Timetable reminder now: $title"
+            } else ""
+            ReminderReceiver.scheduleReminder(
+                context = getApplication(),
+                requestCode = blockId.hashCode(),
+                triggerAtMillis = triggerMs,
+                title = "Timetable: $title ($time)",
+                voiceText = voice,
+                email = s.profile.email,
+                smtpUrl = s.profile.smtpServerUrl,
+                remindEmail = false,
+                remindWhatsapp = false,
+                waNumber = s.profile.whatsappNumber,
+                isPayment = false
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun toggleTimeBlockDone(id: String) {
@@ -706,11 +783,14 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         category: String,
         walletId: String,
         eventTag: String,
-        txnRef: String = ""
+        txnRef: String = "",
+        recipientUpi: String = "",
+        recipientPhone: String = ""
     ) {
         if (amount <= 0.0) return
+        val cleanRecipient = recipientName.trim().ifBlank { "Life Wallet Payment" }
         val desc = buildString {
-            append(recipientName.trim().ifBlank { "Life Wallet Payment" })
+            append(cleanRecipient)
             append(" · $paymentInstrument")
             if (txnRef.isNotBlank()) append(" · $txnRef")
         }
@@ -732,13 +812,31 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
             walletId = targetWalletId,
             eventTag = cleanTag
         )
+        val payeeEntry = if (recipientUpi.isNotBlank() || recipientPhone.isNotBlank()) {
+            RecentPayee(
+                id = UUID.randomUUID().toString(),
+                name = cleanRecipient,
+                upiId = recipientUpi.trim(),
+                phoneNumber = recipientPhone.trim(),
+                defaultCategory = category.ifBlank { "Other" },
+                lastAmount = amount
+            )
+        } else null
+
         updateAndSave { s ->
             val updatedWallets = s.wallets.map { w ->
                 if (w.id == targetWalletId) w.copy(balance = w.balance - amount) else w
             }
+            val updatedPayees = if (payeeEntry != null) {
+                (listOf(payeeEntry) + s.recentPayees.filterNot {
+                    (payeeEntry.upiId.isNotBlank() && it.upiId.equals(payeeEntry.upiId, true)) ||
+                        (payeeEntry.phoneNumber.isNotBlank() && it.phoneNumber == payeeEntry.phoneNumber)
+                }).take(8)
+            } else s.recentPayees
             s.copy(
                 transactions = listOf(tx) + s.transactions,
                 wallets = updatedWallets,
+                recentPayees = updatedPayees,
                 profile = s.profile.copy(xp = s.profile.xp + 10)
             )
         }
@@ -746,10 +844,15 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         LifeOsNotificationManager.showPaymentNotification(
             context = getApplication(),
             title = "Paid ₹${"%.0f".format(amount)} via $paymentInstrument",
-            body = "To ${recipientName.ifBlank { "Merchant" }} ($category) · Auto-logged in Life OS (+10 XP)",
+            body = "To $cleanRecipient ($category) · Auto-logged in Life OS (+10 XP)",
             speakVoice = s.profile.alwaysVoiceOutput
         )
         showToast("₹${"%.0f".format(amount)} paid & recorded in Life Wallet (+10 XP)!")
+    }
+
+    fun updateAffiliateTags(tags: AffiliateTags) {
+        updateAndSave { it.copy(affiliateTags = tags) }
+        showToast("Affiliate tags saved for Life-Smart Shopping.")
     }
 
     fun updateCategoryBudget(category: String, limit: Double) {
@@ -875,9 +978,17 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         val upiLine = if (s.profile.includeUpiInEmails && s.profile.upiId.isNotBlank()) {
             "\n\nPay via UPI: ${s.profile.upiId} (${s.profile.payeeName})"
         } else ""
-        val roleText = if (item.isLent) "is due to ${s.profile.name}" else "is owed by ${s.profile.name}"
-        val msg = "Hi ${item.personName}, reminder that ₹${"%.0f".format(item.amount)} $roleText" +
-            (if (item.dueDate.isNotBlank()) " (Due: ${item.dueDate})" else "") + ".$upiLine"
+        val roleText = if (item.isLent) "is due from ${item.personName}" else "is owed to ${item.personName}"
+        val duePart = if (item.dueDate.isNotBlank()) " (Due: ${item.dueDate})" else ""
+        val msg = "Payment reminder: ₹${"%.0f".format(item.amount)} $roleText$duePart.$upiLine"
+
+        // Always fire immediate App Notification + Voice Alert
+        LifeOsNotificationManager.showPaymentNotification(
+            context = getApplication(),
+            title = "Payment Reminder: ₹${"%.0f".format(item.amount)}",
+            body = "${item.personName} · ${if (item.isLent) "Collect" else "Pay"}$duePart",
+            speakVoice = s.profile.alwaysVoiceOutput
+        )
 
         if (item.email.isNotBlank()) {
             sendSmtpEmail("/api/email/payment", "Life OS Payment Reminder: ₹${"%.0f".format(item.amount)}", msg, item.email)
@@ -885,7 +996,18 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
         if (s.profile.whatsappReminders && s.profile.whatsappNumber.isNotBlank()) {
             sendSmtpEmail("/api/whatsapp/remind", "WhatsApp Reminder", msg, s.profile.whatsappNumber)
         }
-        showToast("Payment reminder sent for ${item.personName} (₹${"%.0f".format(item.amount)}).")
+        showToast("App & voice payment reminder sent for ${item.personName} (₹${"%.0f".format(item.amount)}).")
+    }
+
+    fun testReminderAndVoiceNow() {
+        val s = _state.value
+        LifeOsNotificationManager.showReminderNotification(
+            context = getApplication(),
+            title = "Life OS Reminder Test",
+            body = "Notifications and voice reminders are active for your tasks, timetable, and payments.",
+            speakVoice = true
+        )
+        showToast("Test notification & voice alert triggered!")
     }
 
     fun updateSmtpAndWhatsapp(smtpUrl: String, waNumber: String, waEnabled: Boolean) {
@@ -1120,22 +1242,54 @@ class LifeOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun simulateTestBankNotification() {
+        val sampleRef = (System.currentTimeMillis() % 1000000000L).toString().padStart(10, '6')
+        val sampleText = "Debited ₹245.00 to Swiggy via UPI Ref $sampleRef. Avl Bal ₹4,120.50"
         val result = UpiNotificationScanner.scan(
             packageName = "com.google.android.apps.nbu.paisa.user",
             title = "Google Pay",
-            text = "Paid ₹245.00 to Swiggy via UPI Ref 6342198812"
+            text = sampleText
         )
+        val nowStr = java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
         if (result is UpiScanResult.Accepted) {
             val verified = result.tx
             val walletId = _state.value.wallets.firstOrNull()?.id.orEmpty()
-            addTransaction(
+            val desc = "${verified.counterparty.ifBlank { verified.upiApp }} · ${verified.transactionId}"
+            val tx = TransactionItem(
+                id = UUID.randomUUID().toString(),
                 amount = verified.amount,
                 type = verified.type,
                 date = LocalDate.now().toString(),
                 category = verified.category,
-                description = "${verified.counterparty} · ${verified.transactionId}",
+                description = desc,
                 walletId = walletId,
                 eventTag = "#upi"
+            )
+            val audit = UpiAuditEntry(
+                id = UUID.randomUUID().toString(),
+                timestamp = nowStr,
+                appName = verified.upiApp,
+                packageName = "com.google.android.apps.nbu.paisa.user",
+                status = UpiAuditStatus.ACCEPTED,
+                reason = "Verified ${verified.type.label} via ${verified.upiApp}",
+                amount = verified.amount,
+                rawSnippet = sampleText.take(90)
+            )
+            updateAndSave { s ->
+                val updatedWallets = s.wallets.map { w ->
+                    if (w.id == walletId) w.copy(balance = w.balance - verified.amount) else w
+                }
+                s.copy(
+                    transactions = listOf(tx) + s.transactions,
+                    wallets = updatedWallets,
+                    upiAuditLog = (listOf(audit) + s.upiAuditLog).take(50),
+                    upiFingerprints = (listOf(verified.fingerprint) + s.upiFingerprints).take(200)
+                )
+            }
+            LifeOsNotificationManager.showPaymentNotification(
+                context = getApplication(),
+                title = "UPI Verified: ₹${"%.0f".format(verified.amount)} (${verified.category})",
+                body = desc,
+                speakVoice = _state.value.profile.alwaysVoiceOutput
             )
             showToast("UPI Verified: ₹${"%.0f".format(verified.amount)} (${verified.category}) added!")
         }
